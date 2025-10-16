@@ -16,9 +16,9 @@ from infrastructure.tools.log_uploader.api_client import APIClient
 
 MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config'
 MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT = {
-    0: 'city_white_list',
-    1: 'map_config_file',
-    2: 'path_white_list',
+#    0: 'city_white_list',
+#    1: 'map_config_file',
+#    2: 'path_white_list',
     3: 'path_black_list',
 }
 COMPRESS_SUFFIX_SET = ['.tar.gz', '.tar.xz']
@@ -29,7 +29,6 @@ REQUEST_TIME_INTERVAL = 36000
 DOWNLOAD_ERROR_TIME_INTERVAL = 300
 
 logger = logging.getLogger(__name__)
-
 
 class MapConfigFileDownloader:
     def __init__(self, vin: str, sn: str, hardware_version: str, com_key: str) -> None:
@@ -131,7 +130,7 @@ class MapConfigFileDownloader:
                 files.append(line[len("Path = "):].strip())
         return files
 
-    def     (self, download_timestamp):
+    def _download_config_files(self, download_timestamp):
         self._last_download_timestamp = download_timestamp
         for (
             config_type,
@@ -200,7 +199,7 @@ class MapConfigFileDownloader:
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
-                return extracted_files
+                return new_config_version,extracted_files
 
     def start(self) -> None:
         while True:
