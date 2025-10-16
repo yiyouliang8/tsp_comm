@@ -195,7 +195,7 @@ class MapConfigFileDownloader:
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
-                return new_config_version,extracted_files
+                return {"version": new_config_version, "files": extracted_files}
 
     def start(self) -> None:
         while True:
