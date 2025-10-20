@@ -301,7 +301,7 @@ class APIClient:
             local_file_name  = self.hex_to_7z(hex_data=file_data, output_dir=config_save_path, filename=file_name, expected_md5=md5)
         return new_config_version, local_file_name
 
-    def hex_to_7z(hex_data: str, filename: str , expected_md5: str,output_dir: str = MAP_CONFIG_FILE_ROOT_PATH):
+    def hex_to_7z(self, hex_data: str, filename: str , expected_md5: str,output_dir: str = MAP_CONFIG_FILE_ROOT_PATH):
         """
         将十六进制字符串转换为 .7z 文件并自动解压
         :param hex_data: 十六进制字符串（可以带空格或换行）
@@ -313,36 +313,42 @@ class APIClient:
 
         # 转为二进制
         odd_config_data = binascii.unhexlify(cleaned_hex)
+        compressed_file_path=""
+        # 校验 MD5
+        params = {
+            "key": filename
+        }
+        file_md5 = self.compute_md5(params ,odd_config_data)
+        if file_md5.lower() != expected_md5.lower():
+            print(f"❌ MD5 校验失败: 计算值={file_md5}, 期望值={expected_md5}")
+            print("MD5 校验不通过，文件可能损坏或被篡改。")
+            return compressed_file_path
+        print("✅ MD5 校验通过。")
 
         # 创建解压目录
         os.makedirs(output_dir, exist_ok=True)
-        
         compressed_file_path  = os.path.join(output_dir,  filename)
-
         tmp_path = compressed_file_path + ".tmp"
         with open(tmp_path, 'wb') as f:
-            f.write(binary_data)
-
+            f.write(odd_config_data)
         os.replace(tmp_path, compressed_file_path)  # 原子替换
-
         print(f"✅ 已生成压缩文件: {compressed_file_path}")
-        
-        # 校验 MD5
-        file_md5 = compute_md5(compressed_file_path)
-        if file_md5.lower() != expected_md5.lower():
-            print(f"❌ MD5 校验失败: 计算值={file_md5}, 期望值={expected_md5}")
-            raise ValueError("MD5 校验不通过，文件可能损坏或被篡改。")
-        print("✅ MD5 校验通过。")
 
         return compressed_file_path
 
-    def compute_md5(file_path: str, chunk_size: int = 8192) -> str:
-        """计算文件的 MD5 值"""
-        md5_hash = hashlib.md5()
-        with open(file_path, "rb") as f:
-            for chunk in iter(lambda: f.read(chunk_size), b""):
-                md5_hash.update(chunk)
-        return md5_hash.hexdigest()
+    def compute_md5(self, params, binary_data):
+        d = sorted(params.items(), key=lambda x: x[0])
+        # 对key+value+fileBytes md5签名
+        list_d = []
+        for k, v in d:
+            list_d.append(k + str(v))
+        params_sorted = ''.join([str(i) for i in list_d])
+        # print('sorted= ' + params_sorted)
+        sign_body = params_sorted.encode(encoding='UTF-8') + binary_data
+        m = hashlib.md5()
+        m.update(sign_body)
+        sign = m.hexdigest()
+        return sign 
 
     def sign_verification_failure(self):
         return self._sign_verification_failure
@@ -367,10 +373,10 @@ if __name__ == '__main__':
     logging.basicConfig(level=logging.DEBUG)
 
     parser = argparse.ArgumentParser()
-    parser.add_argument('--filepath', default=MAP_CONFIG_FILE_ROOT_PATH, help='File to upload or download save path')
-    parser.add_argument('--vin',      default='LSJA1000000000001',  help='Vehicle Identification Number')
-    parser.add_argument('--sn',       default='SN1000000000001',    help='Serial Number')
-    parser.add_argument('--hardware_version', default='4162',  help='Hardware version to get env.')
+    parser.add_argument('--filepath',         default=MAP_CONFIG_FILE_ROOT_PATH, help='File to upload or download save path')
+    parser.add_argument('--vin',              default='ROXTEST0123456786',       help='Vehicle Identification Number')
+    parser.add_argument('--sn',               default='111111',                  help='Serial Number')
+    parser.add_argument('--hardware_version', default='4162',                    help='Hardware version to get env.')
     parser.add_argument(
         '--key', default='', help='AES128-CBC key. By default, will get from system.'
     )
