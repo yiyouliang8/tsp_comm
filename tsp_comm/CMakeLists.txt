@@ -12,19 +12,26 @@ endif()
 message(STATUS "Target architecture: ${TARGET_ARCH}")
 
 # -----------------------------
-# 设置交叉编译工具链（可选）
+# 交叉编译工具链（仅 ARM64）
 # -----------------------------
 if(TARGET_ARCH STREQUAL "arm64")
-    set(CMAKE_C_COMPILER /disk/yyl/yyl_work/J6M_SDK/D4L_build_202509252140_9581b48d/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-gcc)
-    set(CMAKE_CXX_COMPILER /disk/yyl/yyl_work/J6M_SDK/D4L_build_202509252140_9581b48d/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-g++)
-    
-    # 指定 sysroot
-    set(CMAKE_SYSROOT /disk/yyl/yyl_work/J6M_SDK/D4L_build_202509252140_9581b48d/sysroots)
-    set(CMAKE_FIND_ROOT_PATH ${CMAKE_SYSROOT})
-    
-    # 强制链接器搜索 sysroot lib
-    link_directories(${CMAKE_SYSROOT}/usr/lib)
-    include_directories(${CMAKE_SYSROOT}/usr/include)
+    # 确保 ME_SDK 已设置
+    if(NOT DEFINED ME_SDK)
+        message(FATAL_ERROR "Please set -DME_SDK=/path/to/J6M_SDK when building for ARM64")
+    endif()
+
+    include(${ME_SDK}/make/toolchain.cmake)
+
+    set(CMAKE_SYSTEM_NAME Linux)
+    set(CMAKE_SYSTEM_PROCESSOR aarch64)
+    set(CMAKE_C_COMPILER ${TOOLCHAIN_PATH}/aarch64-none-linux-gnu-gcc)
+    set(CMAKE_CXX_COMPILER ${TOOLCHAIN_PATH}/aarch64-none-linux-gnu-g++)
+    set(CMAKE_SYSROOT ${SYSROOT})
+    set(CMAKE_FIND_ROOT_PATH ${SYSROOT})
+
+    # SDK 内 include/link 目录（Hobot / minieye）
+    include_directories(${SYSROOT_HOBOT_SDK_INCLUDE_DIR} ${SYSROOT_MINIEYE_SDK_INCLUDE_DIR} ${MINIEYE_SDK_INCLUDE_DIR})
+    link_directories(${SYSROOT_HOBOT_SDK_LIBRARY} ${SYSROOT_MINIEYE_SDK_LIBRARY} ${MINIEYE_SDK_LIBRARY})
 endif()
 
 # -----------------------------
@@ -35,7 +42,7 @@ if(TARGET_ARCH STREQUAL "x64")
     set(PYTHON_INCLUDE_DIR ${Python3_INCLUDE_DIRS})
     set(PYTHON_LIBRARY ${Python3_LIBRARIES})
 elseif(TARGET_ARCH STREQUAL "arm64")
-    # ARM64 路径，可根据实际安装位置修改
+    # ARM64 使用固定的 sdk-aarch64-linux-gnu 目录
     set(PYTHON_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/include/python3.11)
     set(PYTHON_LIBRARY ${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/lib/libpython3.11.so.1.0)
 endif()
@@ -50,14 +57,13 @@ if(TARGET_ARCH STREQUAL "arm64")
 else()
     find_path(PYBIND11_INCLUDE_DIR pybind11/pybind11.h)
 endif()
-
 if(NOT PYBIND11_INCLUDE_DIR)
     message(FATAL_ERROR "Please set PYBIND11_INCLUDE_DIR to your pybind11 include path")
 endif()
 message(STATUS "Pybind11 include: ${PYBIND11_INCLUDE_DIR}")
 
 # -----------------------------
-# 目标：动态库
+# 动态库
 # -----------------------------
 include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
 add_library(map_config_downloader SHARED map_config_file_downloader.cc)
@@ -65,7 +71,7 @@ target_link_libraries(map_config_downloader PUBLIC ${PYTHON_LIBRARY} pthread)
 target_compile_options(map_config_downloader PRIVATE -Wno-attributes)
 
 # -----------------------------
-# 目标：测试程序
+# 测试程序
 # -----------------------------
 add_executable(test_downloader test_downloader.cc)
 target_link_libraries(test_downloader PRIVATE map_config_downloader ${PYTHON_LIBRARY})

@@ -1,0 +1,19 @@
+使用方法:
+
+1.先 source env.sh（确保 PATH / CROSS_COMPILE / SYSROOT 生效）：
+
+source /disk/yyl/yyl_work/J6M_SDK/D4L_build_202509252140_9581b48d/make/env.sh
+
+
+2.构建 x64：
+
+mkdir -p build && cd build
+cmake .. -DTARGET_ARCH=x64
+make
+
+
+3.构建 ARM64：
+
+mkdir -p build_arm && cd build_arm
+cmake .. -DTARGET_ARCH=arm64 -DME_SDK=$SDKDIR
+make
