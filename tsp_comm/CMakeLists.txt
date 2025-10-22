@@ -10,12 +10,14 @@ if(NOT DEFINED TARGET_ARCH)
     set(TARGET_ARCH x64)
 endif()
 message(STATUS "Target architecture: ${TARGET_ARCH}")
+# 必须先执行 source ../J6M_SDK/D4L_build_202509252140_9581b48d/make/env.sh
+set(ME_SDK $ENV{SDKDIR})
+message("ME_SDK : ${ME_SDK}")
 
 # -----------------------------
 # 交叉编译工具链（仅 ARM64）
 # -----------------------------
 if(TARGET_ARCH STREQUAL "arm64")
-    # 确保 ME_SDK 已设置
     if(NOT DEFINED ME_SDK)
         message(FATAL_ERROR "Please set -DME_SDK=/path/to/J6M_SDK when building for ARM64")
     endif()
@@ -29,7 +31,7 @@ if(TARGET_ARCH STREQUAL "arm64")
     set(CMAKE_SYSROOT ${SYSROOT})
     set(CMAKE_FIND_ROOT_PATH ${SYSROOT})
 
-    # SDK 内 include/link 目录（Hobot / minieye）
+    # SDK 内 include/link 目录
     include_directories(${SYSROOT_HOBOT_SDK_INCLUDE_DIR} ${SYSROOT_MINIEYE_SDK_INCLUDE_DIR} ${MINIEYE_SDK_INCLUDE_DIR})
     link_directories(${SYSROOT_HOBOT_SDK_LIBRARY} ${SYSROOT_MINIEYE_SDK_LIBRARY} ${MINIEYE_SDK_LIBRARY})
 endif()
@@ -42,7 +44,6 @@ if(TARGET_ARCH STREQUAL "x64")
     set(PYTHON_INCLUDE_DIR ${Python3_INCLUDE_DIRS})
     set(PYTHON_LIBRARY ${Python3_LIBRARIES})
 elseif(TARGET_ARCH STREQUAL "arm64")
-    # ARM64 使用固定的 sdk-aarch64-linux-gnu 目录
     set(PYTHON_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/include/python3.11)
     set(PYTHON_LIBRARY ${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/lib/libpython3.11.so.1.0)
 endif()
@@ -67,8 +68,14 @@ message(STATUS "Pybind11 include: ${PYBIND11_INCLUDE_DIR}")
 # -----------------------------
 include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
 add_library(map_config_downloader SHARED map_config_file_downloader.cc)
-target_link_libraries(map_config_downloader PUBLIC ${PYTHON_LIBRARY} pthread)
+target_link_libraries(map_config_downloader PUBLIC ${PYTHON_LIBRARY} pthread  minieye_sysinfo nnmsg)
 target_compile_options(map_config_downloader PRIVATE -Wno-attributes)
+
+# 设置 RPATH
+set_target_properties(map_config_downloader PROPERTIES
+    INSTALL_RPATH "$ORIGIN"
+    BUILD_WITH_INSTALL_RPATH TRUE
+)
 
 # -----------------------------
 # 测试程序
@@ -80,3 +87,31 @@ if(TARGET_ARCH STREQUAL "arm64")
     target_compile_options(test_downloader PRIVATE -fPIE)
     set_target_properties(test_downloader PROPERTIES LINK_FLAGS "-pie")
 endif()
+
+# -----------------------------
+# 安装部分
+# -----------------------------
+# 头文件安装
+install(FILES map_config_file_downloader.h DESTINATION include)
+
+# pybind11 头文件安装
+install(DIRECTORY ${PYBIND11_INCLUDE_DIR}/
+        DESTINATION include/pybind11)
+
+# 动态库安装
+install(TARGETS map_config_downloader
+        LIBRARY DESTINATION lib
+        PUBLIC_HEADER DESTINATION include)
+
+# 示例程序安装
+install(TARGETS test_downloader
+        RUNTIME DESTINATION bin)
+
+# 可选：安装 SDK 内部依赖库（ARM64）
+#if(TARGET_ARCH STREQUAL "arm64")
+#    install(FILES ${SYSROOT_MINIEYE_SDK_LIBRARY}/libminieye.so
+#                  ${SYSROOT_HOBOT_SDK_LIBRARY}/libhobot.so
+#            DESTINATION lib)
+#    # Python 库也可以随库一起打包
+#    install(FILES ${PYTHON_LIBRARY} DESTINATION lib)
+#endif()
