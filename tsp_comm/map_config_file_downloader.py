@@ -13,6 +13,16 @@ import time
 
 from tsp_api_client import APIClient
 
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
+if not logger.hasHandlers():
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.DEBUG)
+    formatter = logging.Formatter('%(levelname)s:%(asctime)s %(filename)s:%(lineno)d] %(message)s')
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
+logger.propagate = False
+
 
 MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config'
 MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT = {
@@ -27,16 +37,16 @@ REQUEST_TIME_INTERVAL = 36000
 # Download error time interval (5min now)
 DOWNLOAD_ERROR_TIME_INTERVAL = 300
 
-logger = logging.getLogger(__name__)
-
 class MapConfigFileDownloader:
-    def __init__(self, vin: str, sn: str, com_key: str) -> None:
+    def __init__(self, vin: str, sn: str, com_key: str, env: str = 'qa') -> None:
         self._vin = vin
         self._sn = sn
         self._com_key = com_key
+        self._env = env
         self._client = APIClient(
             vin=self._vin,
-            sn=self._sn,
+            sn =self._sn,
+            env=self._env,
             key=bytes.fromhex(self._com_key),
         )
         self._last_download_timestamp = -1.0
@@ -101,34 +111,47 @@ class MapConfigFileDownloader:
             MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT[config_type] + MAP_CONFIG_VERSION_FILE_SUFFIX,
         )
         if not os.path.exists(config_version_file_path):
+            logger.error("%s file not exist",config_version_file_path)
             return -1
-        with open(config_version_file_path, 'r') as f:
-            return int(f.read())
+        try:
+            with open(config_version_file_path, 'r') as f:
+                content = f.read().strip()  # 去掉空格和换行
+                if not content:  # 文件为空或只有空白字符
+                    logger.error("%s file is empty",config_version_file_path)
+                    return -1
+                return int(content)
+        except ValueError:
+            # 文件内容非法，返回默认值 -1
+            return -1
 
-    def list_7z_files_slt(archive_path: str):
+    def list_7z_files_slt(self, archive_path: str):
         """
         使用 '7z l -slt' 命令列出压缩包内容（最稳定方式）
-        返回压缩包内的文件路径列表
+        返回压缩包内的文件路径列表（不包含压缩包本身）
         """
         try:
             result = subprocess.run(
-                ["7zzs", "l", "-slt", archive_path],
+                ["7z", "l", "-slt", archive_path],
                 capture_output=True,
                 text=True,
                 check=True,
             )
         except subprocess.CalledProcessError as e:
-            raise RuntimeError(f"❌ 无法列出 7z 文件内容: {e.stderr}")
+            logger.error(f"❌ 无法列出 7z 文件内容: {e.stderr}")
+            return []
 
         files = []
         for line in result.stdout.splitlines():
             line = line.strip()
             if line.startswith("Path = "):
-                files.append(line[len("Path = "):].strip())
+                file_path = line[len("Path = "):].strip()
+                if file_path != archive_path:  # 排除压缩包自身
+                    files.append(file_path)
         return files
 
     def _download_config_files(self, download_timestamp):
         self._last_download_timestamp = download_timestamp
+        logger.info("download_timestamp=%s",download_timestamp)
         for (
             config_type,
             relative_config_filepath,
@@ -155,10 +178,11 @@ class MapConfigFileDownloader:
             except Exception as e:
                 logger.error('Failed to download config files, error: %s', e)
                 self._last_retry_download_timestamp = download_timestamp
-                return
+                return {"version": -1, "files": []}
             # The returned value new_config_version >= 0 means that config file is updated.
             # We decompressed the compressed file if the downloaded file is compressed,
             # and then update the config version.
+            logger.info("new_config_version=%s", new_config_version)
             if new_config_version >= 0:
                 """
                 The config version must be updated after the config files are decompresessed.
@@ -166,23 +190,42 @@ class MapConfigFileDownloader:
                 becasue the config version is not updated.
                 """
                 # 解析压缩包内部文件（解压前）
-                file_list = list_7z_files_slt(downloaded_file_name)
+                logger.info("downloaded_file_name=%s", downloaded_file_name)
+                if not downloaded_file_name or not isinstance(downloaded_file_name, str) or not downloaded_file_name.strip():
+                    logger.error("[ERROR] 下载的文件名无效或为空：%s", downloaded_file_name)
+                    return {"version": -1, "files": []}
+                file_list = self.list_7z_files_slt(downloaded_file_name)
                 if not file_list:
-                    raise RuntimeError("[ERROR] 压缩包内未发现任何文件")
-                print(f"[INFO] 压缩包内文件: {file_list}")
+                    logger.error("[ERROR] 压缩包 %s 内未发现任何文件", downloaded_file_name)
+                    return {"version": -1, "files": []}
+                logger.info(f"[INFO] 压缩包内文件: {file_list}")
                 
+                # 优先级顺序（7zz 是新版本7zip的官方命令）
+                seven_zip_cmds = ["7zz", "7zzs", "7z"]
+
+                # 自动检测可用命令
+                seven_zip = None
+                for cmd in seven_zip_cmds:
+                    if shutil.which(cmd):
+                        seven_zip = cmd
+                        break
+
+                if not seven_zip:
+                    logger.error("❌ 未找到可用的 7z 解压工具，请先安装：sudo apt install p7zip-full")
+                    return {"version": -1, "files": []}
                 # 调用系统 7z 工具解压
                 try:
                     result = subprocess.run(
-                        ["7zzs", "x", downloaded_file_name, f"-o{MAP_CONFIG_FILE_ROOT_PATH}", "-y"],
-                        check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                        [seven_zip, "x", downloaded_file_name, f"-o{MAP_CONFIG_FILE_ROOT_PATH}", "-y"],
+                        check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE,text=True
                     )
                     if result.returncode != 0:
-                        raise RuntimeError(result.stderr.decode(errors='ignore'))
+                        logger.error("7z x run error")
+                        return {"version": -1, "files": []}
                 except Exception as e:
-                    print("❌ 解压失败，请确认已安装 7z 或 p7zip：")
-                    print("   sudo apt install p7zip-full")
-                    raise e
+                    logger.error("❌ 解压失败，请确认已安装 7z 或 p7zip：")
+                    logger.error("   sudo apt install p7zip-full")
+                    return {"version": -1, "files": []}
                 
                 # 验证解压结果
                 extracted_files = []
@@ -191,7 +234,7 @@ class MapConfigFileDownloader:
                     if os.path.exists(abs_path):
                         extracted_files.append(abs_path)
                     else:
-                        print(abs_path," not exsits after extracting 7z files ")
+                        logger.error("%s not exsits after extracting 7z files",abs_path)
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
@@ -209,28 +252,20 @@ class MapConfigFileDownloader:
 
 
 if __name__ == '__main__':
-    # Setup glog formatter.
-    setup_logger = logging.getLogger()
-    setup_logger.setLevel(logging.INFO)
-
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.ERROR)
-    formatter = logging.Formatter('%(levelname)s:%(asctime)s %(filename)s:%(lineno)s] %(message)s')
-    console_handler.setFormatter(formatter)
-    setup_logger.addHandler(console_handler)
-
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        '--vin', default='LSJA1000000000001', help='Vehicle Identification Number for log uploading.'
+        '--vin', default='ROXTEST0123456786', help='Vehicle Identification Number for log uploading.'
     )
-    parser.add_argument('--sn', default='SN1000000000001', help='Serial Number for log uploading.')
+    parser.add_argument('--sn', default='111111', help='Serial Number for log uploading.')
     parser.add_argument('--com_key', default='', help='The com key for uploading file.')
     args = parser.parse_args()
     map_config_downloader = MapConfigFileDownloader(
-        args.vin,
-        args.sn,
-        args.com_key,
+        vin=args.vin,
+        sn=args.sn,
+        com_key=args.com_key,
+        env='qa'
     )
     now = datetime.datetime.now()
-    map_config_downloader._download_config_files(now.timestamp())
+    downfiles = map_config_downloader._download_config_files(now.timestamp())
+    logger.info("downfiles=%s", downfiles)
     #map_config_downloader.start()
