@@ -5,11 +5,11 @@ namespace py = pybind11;
 MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
 {
     // 仅初始化一次 Python 解释器
-    static bool initialized = false;
-    if (!initialized) {
-        py::initialize_interpreter();
-        initialized = true;
-    }
+    //static bool initialized = false;
+    //if (!initialized) {
+    //    py::initialize_interpreter();
+    //    initialized = true;
+    //}
 
     try {
         // 修改 Python sys.path，确保能找到当前目录下的脚本
@@ -220,5 +220,16 @@ MapConfigFileDownloaderWrapper::download_config_files(double ts) {
 
 
 MapConfigFileDownloaderWrapper::~MapConfigFileDownloaderWrapper() {
-    // 不调用 py::finalize_interpreter()，防止多线程或多实例崩溃
+    std::cout << "[C++] ~MapConfigFileDownloaderWrapper() called" << std::endl;
+    try {
+        if (!downloader_instance_.is_none()) {
+            // 安全释放 Python 对象
+            py::object tmp = std::move(downloader_instance_);
+            tmp = py::none();
+        }
+    } catch (const std::exception &e) {
+        std::cerr << "[C++] Exception in destructor: " << e.what() << std::endl;
+    } catch (...) {
+        std::cerr << "[C++] Unknown exception in destructor" << std::endl;
+    }
 }
