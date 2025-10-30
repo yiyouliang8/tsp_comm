@@ -393,7 +393,7 @@ class APIClient:
     def request_time_invalid(self):
         return self._request_time_invalid
 
-
+'''
 if __name__ == '__main__':
     logging.basicConfig(level=logging.DEBUG)
     parser = argparse.ArgumentParser()
@@ -427,3 +427,4 @@ if __name__ == '__main__':
         client.download(args.config_type, args.config_version, args.filepath, extra_params={})
     else:
         client.upload(pathlib.Path(args.filepath), extra_params={})
+'''

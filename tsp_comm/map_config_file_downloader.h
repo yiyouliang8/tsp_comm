@@ -1,13 +1,24 @@
 #pragma once
 
+#include <csignal>
 #include <string>
 #include <vector>
 #include <utility>
 #include <iostream>
 #include <iomanip> 
+#include <pybind11/pybind11.h>
 #include <pybind11/embed.h>
 #include "libSysInfo/ISysInfoInterface.h"
 namespace py = pybind11;
+
+static bool keep_running = true;
+// 捕获 Ctrl+C / kill 信号，安全退出循环
+void signal_handler(int signal) {
+    std::cout << "\n[C++] Caught signal " << signal << ", exiting..." << std::endl;
+    keep_running = false;
+}
+
+
 /**
  * @brief C++ 封装 Python 类 MapConfigFileDownloader 的包装器
  * 允许通过 Pybind11 在 C++ 中直接调用 Python 脚本逻辑。
@@ -31,7 +42,8 @@ public:
      * @brief 启动下载器（调用 Python 端 start()）
      */
     void start();
-	
+    // 显式清理 Python 资源（由调用方在出错或退出前调用）
+    void cleanup() noexcept;
     int Init();
 
     /**
@@ -40,19 +52,20 @@ public:
      * @return pair<status_code, vector<下载到的文件路径>>
      */
     std::pair<int, std::vector<std::string>> download_config_files(double ts);
-
+    std::pair<int, std::vector<std::string>> try_download_once();
     /**
      * @brief 析构函数
      */
     ~MapConfigFileDownloaderWrapper();
 
 private:
-    pybind11::object py_downloader_class_;
-    pybind11::object downloader_instance_;
+    pybind11::object py_downloader_class_  = py::none();
+    pybind11::object downloader_instance_  = py::none();
 	std::string      vin_;
 	std::string      sn_;
 	std::string      env_;
 	std::string      com_key_{128, '\0'};
+	bool             bInitSuccess_{false};
 	std::shared_ptr<minieye::dolink::ISysInfoInterface> mInterface=nullptr;
     std::string VectorCharToString(const std::vector<char>& buf) {
         return std::string(buf.data(), strnlen(buf.data(), buf.size()));
@@ -78,4 +91,9 @@ private:
 
 		return oss.str();
 	}
+	
+	bool InitSuccess(){
+		return bInitSuccess_;
+	}
+	void run_loop(int interval_seconds = 100) ;
 };

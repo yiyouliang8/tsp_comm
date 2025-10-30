@@ -1,15 +1,39 @@
 #include <iostream>
-#include "map_config_file_downloader.h"  // 或者直接把类放同一文件里
+#include "map_config_file_downloader.h" 
 
 int main() {
     std::cout << "Starting downloader test..." << std::endl;
-    MapConfigFileDownloaderWrapper downloader("VIN001", "SN001", "deadbeef12345678");
+	py::scoped_interpreter guard{};
+    MapConfigFileDownloaderWrapper downloader;
 
-    auto result = downloader.download_config_files(1234567890.0);
-    std::cout << "Version: " << result.first << std::endl;
-    for (auto &f : result.second) {
-        std::cout << "Extracted: " << f << std::endl;
+    if (downloader.Init() == 0) {
+	#if 0
+        auto result = downloader.download_config_files(1761123710998.0);
+
+        std::cout << "Version: " << result.first << std::endl;
+
+        if (result.first < 0) {
+            std::cerr << "[C++] Download failed or returned invalid version (-1)" << std::endl;
+			downloader.cleanup(); 
+            return -1;
+        }
+
+        if (result.second.empty()) {
+            std::cerr << "[C++] No files were downloaded, skipping extraction" << std::endl;
+			downloader.cleanup();
+            return 0;
+        }
+
+        for (auto &f : result.second) {
+            std::cout << "Extracted: " << f << std::endl;
+        }
+	#endif
+		downloader.start();
+    } else {
+        std::cerr << "downloader.Init() failed" << std::endl;
+		downloader.cleanup();
     }
+    downloader.cleanup(); 
     return 0;
 }
 

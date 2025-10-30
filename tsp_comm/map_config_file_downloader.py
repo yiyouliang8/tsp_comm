@@ -242,6 +242,16 @@ class MapConfigFileDownloader:
             else:
                 return {"version": -1, "files": []}
 
+    def try_download_once(self):
+        now = datetime.datetime.now()
+        if self._should_try_download_config_files(now.timestamp()):
+            try:
+                return self._download_config_files(now.timestamp())
+            except Exception as e:
+                logger.error('Failed to download config files, error: %s', e)
+                return None
+        return None
+
     def start(self) -> None:
         while True:
             now = datetime.datetime.now()
@@ -252,7 +262,7 @@ class MapConfigFileDownloader:
                     logger.error('Failed to download config files, error: %s', e)
             time.sleep(100)
 
-
+'''
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -271,3 +281,4 @@ if __name__ == '__main__':
     downfiles = map_config_downloader._download_config_files(now.timestamp())
     logger.info("downfiles=%s", downfiles)
     #map_config_downloader.start()
+'''
