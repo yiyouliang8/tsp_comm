@@ -12,7 +12,7 @@ MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
     //}
 
     try {
-		py::gil_scoped_acquire gil;
+        py::gil_scoped_acquire gil;
         // 修改 Python sys.path，确保能找到当前目录下的脚本
         py::module sys = py::module::import("sys");
         sys.attr("path").attr("append")("./");
@@ -23,7 +23,7 @@ MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
     } catch (const py::error_already_set &e) {
         std::cerr << "[C++] Python import/init error: " << e.what() << std::endl;
         py_downloader_class_ = py::none();
-	} catch (...) {
+    } catch (...) {
         std::cerr << "[C++] Unknown error when importing Python module\n";
         py_downloader_class_ = py::none();
     }
@@ -31,7 +31,7 @@ MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
 
 
 int MapConfigFileDownloaderWrapper::Init() {
-	bInitSuccess_ = false;
+    bInitSuccess_ = false;
     mInterface = minieye::dolink::ISysInfoInterface::GetInstance();
     if (!mInterface) {
         std::cerr << "ISysInfoInterface::GetInstance() failed" << std::endl;
@@ -41,49 +41,49 @@ int MapConfigFileDownloaderWrapper::Init() {
         std::cout << "init failed" << std::endl;
         return -1;
     }
-	downloader_instance_ = py::none();  
+    downloader_instance_ = py::none();  
     std::vector<char> value(128);
     int iRet = mInterface->GetSN(value);
     if (iRet != 0) {
-		std::cerr << "GetSN failed\n"; 
-		return -1; 
-	}
+        std::cerr << "GetSN failed\n"; 
+        return -1; 
+    }
     sn_ = vectorToASCIIString(value);
-	
-	memset(value.data(), 0, value.size());
+    
+    memset(value.data(), 0, value.size());
     iRet = mInterface->GetVIN(value);
     if (iRet != 0) { 
-		std::cerr << "GetVIN failed\n"; 
-		return -1; 
-	}
+        std::cerr << "GetVIN failed\n"; 
+        return -1; 
+    }
     vin_ = vectorToASCIIString(value);
-	
+    
     uint8_t type = 3;
     iRet = mInterface->GetEnvInfo(type);
     if (iRet != 0) { 
-		std::cerr << "GetEnvInfo failed\n"; 
-		return -1; 
-	}
+        std::cerr << "GetEnvInfo failed\n"; 
+        return -1; 
+    }
     std::cout<<"env type="<<static_cast<int>(type)<<std::endl;
     env_ = (type == static_cast<uint8_t>(Env::P)) ? "p" :
            (type == static_cast<uint8_t>(Env::PP)) ? "pp" : "qa";
 
     uint64_t valid_utc = 0;
-	memset(value.data(), 0, value.size());
+    memset(value.data(), 0, value.size());
     iRet = mInterface->GetCommunicationToken(value, valid_utc);
     if (iRet != 0) { 
-		std::cerr << "GetCommunicationToken failed\n"; 
-		return -1; 
-	}
-	
-	//valid_utc 过期判断
-	
-	//com_key_.assign(value.begin(), value.end());
+        std::cerr << "GetCommunicationToken failed\n"; 
+        return -1; 
+    }
+    
+    //valid_utc 过期判断
+    
+    //com_key_.assign(value.begin(), value.end());
     com_key_ = vectorToHexString(value);
     
-	//vin_ = "ROXTEST0123456786";
-	//sn_  = "111111";
-	//env_ = "qa";
+    //vin_ = "ROXTEST0123456786";
+    //sn_  = "111111";
+    //env_ = "qa";
     std::cout << "vin_    = " << vin_ << "\n"
               << "sn_     = " << sn_ << "\n"
               << "com_key_= " << com_key_ << "\n"
@@ -95,7 +95,7 @@ int MapConfigFileDownloaderWrapper::Init() {
     }
     // 创建 Python 类实例
     try {
-		py::gil_scoped_acquire gil;
+        py::gil_scoped_acquire gil;
         // 使用位置参数实例化 Python 类
         downloader_instance_ = py_downloader_class_(vin_, sn_, com_key_, env_);
         std::cout << "[C++] Downloader 实例创建成功" << std::endl;
@@ -305,10 +305,10 @@ void MapConfigFileDownloaderWrapper::cleanup() noexcept {
         py::gil_scoped_acquire gil;
         // 打印线程信息
         try {
-			py::gil_scoped_acquire gil;
-			auto threading = py::module::import("threading");
-			py::object tlist = threading.attr("enumerate")();
-			std::cout << "[C++] Python threads: " << std::string(py::str(tlist)) << std::endl;
+            py::gil_scoped_acquire gil;
+            auto threading = py::module::import("threading");
+            py::object tlist = threading.attr("enumerate")();
+            std::cout << "[C++] Python threads: " << std::string(py::str(tlist)) << std::endl;
         } catch(...) {}
 
         // 尝试调用 stop/join（如果存在）

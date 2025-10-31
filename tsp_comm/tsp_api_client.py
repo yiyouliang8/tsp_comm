@@ -241,7 +241,7 @@ class APIClient:
         logger.error('Perpare finish, uploading file...')
 
         upload_url = prepare_result['uploadUrl']
-        seq_no = prepare_result['seqNo']
+        seq_no     = prepare_result['seqNo']
 
         if os.path.splitext(filepath.name)[1] == '.tar.xz':
             # Upload tar.xz file.
@@ -282,7 +282,7 @@ class APIClient:
         prepare_result = self._get_or_post_with_auth(
             self._download_prepare_url,
             {
-                'configType': str(config_type),
+                'configType':  str(config_type),
                 'fileVersion': int(config_version),
             },
             'get',
