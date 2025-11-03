@@ -1,25 +1,27 @@
 #include "map_config_file_downloader.h"
-
 namespace py = pybind11;
+
+void signal_handler(int signal) {
+    std::cout << "\n[C++] Caught signal " << signal << ", exiting..." << std::endl;
+    keep_running = false;
+}
 
 MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
 {
-    // 仅初始化一次 Python 解释器
-    //static bool initialized = false;
-    //if (!initialized) {
-    //    py::initialize_interpreter();
-    //    initialized = true;
-    //}
-
     try {
         py::gil_scoped_acquire gil;
-        // 修改 Python sys.path，确保能找到当前目录下的脚本
-        py::module sys = py::module::import("sys");
-        sys.attr("path").attr("append")("./");
 
-        // 导入 Python 模块与类
+        // 1️设置 Python 模块路径为 Nuitka 输出目录
+        py::module sys = py::module::import("sys");
+        sys.attr("path").attr("insert")(0, "/map/baidu_ldmap/nuitka_so");
+
+        py::print(sys.attr("path"));
+        // 2️导入 Nuitka 编译生成的 .so 模块
+        // 注意 import 时只用模块名，不带 .so 后缀
         py::module downloader_module = py::module::import("map_config_file_downloader");
-        py_downloader_class_         = downloader_module.attr("MapConfigFileDownloader");
+
+        // 3️获取 Python 类
+        py_downloader_class_ = downloader_module.attr("MapConfigFileDownloader");
     } catch (const py::error_already_set &e) {
         std::cerr << "[C++] Python import/init error: " << e.what() << std::endl;
         py_downloader_class_ = py::none();
@@ -77,13 +79,8 @@ int MapConfigFileDownloaderWrapper::Init() {
     }
     
     //valid_utc 过期判断
-    
-    //com_key_.assign(value.begin(), value.end());
     com_key_ = vectorToHexString(value);
     
-    //vin_ = "ROXTEST0123456786";
-    //sn_  = "111111";
-    //env_ = "qa";
     std::cout << "vin_    = " << vin_ << "\n"
               << "sn_     = " << sn_ << "\n"
               << "com_key_= " << com_key_ << "\n"
