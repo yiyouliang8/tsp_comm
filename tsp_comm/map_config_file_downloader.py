@@ -25,7 +25,7 @@ logger.propagate = False
 
 
 MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config/'
-MAP_ODD_BLACK_LIST_FILE_NAME = 'blacklist.config'
+MAP_ODD_BLACK_LIST_FILE_NAME = 'path_black_list.config'
 MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT = {
 #    0: 'city_white_list',
 #    1: 'map_config_file',
