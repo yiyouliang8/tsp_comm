@@ -11,6 +11,7 @@ if(NOT DEFINED TARGET_ARCH)
     set(TARGET_ARCH x64)
 endif()
 message(STATUS "Target architecture: ${TARGET_ARCH}")
+
 # 必须先执行 source ../J6M_SDK/D4L_build_202509252140_9581b48d/make/env.sh
 set(ME_SDK $ENV{SDKDIR})
 message("ME_SDK : ${ME_SDK}")
@@ -145,6 +146,7 @@ add_custom_command(
             --include-package=email
             --include-package=email.mime
             --include-package=socket
+            #--include-data-file=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/certifi/cacert.pem=certifi/cacert.pem
             --follow-import-to=tsp_api_client
             --nofollow-import-to=numpy
             ${CMAKE_SOURCE_DIR}/map_config_file_downloader.py
