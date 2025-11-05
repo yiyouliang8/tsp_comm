@@ -130,9 +130,22 @@ class MapConfigFileDownloader:
         使用 '7z l -slt' 命令列出压缩包内容（最稳定方式）
         返回压缩包内的文件路径列表（不包含压缩包本身）
         """
+        # 优先级顺序（7zz 是新版本7zip的官方命令）
+        seven_zip_cmds = ["7zz", "7zzs", "7z"]
+
+        # 自动检测可用命令
+        seven_zip = None
+        for cmd in seven_zip_cmds:
+            if shutil.which(cmd):
+                seven_zip = cmd
+                break
+
+        if not seven_zip:
+            logger.error("❌ 未找到可用的 7z 解压工具，请先安装：sudo apt install p7zip-full")
+            return []
         try:
             result = subprocess.run(
-                ["7z", "l", "-slt", archive_path],
+                [seven_zip, "l", "-slt", archive_path],
                 capture_output=True,
                 text=True,
                 check=True,
@@ -247,16 +260,6 @@ class MapConfigFileDownloader:
                 return {"version": new_config_version, "files": extracted_files}
             else:
                 return {"version": -1, "files": []}
-
-    def try_download_once(self):
-        now = datetime.datetime.now()
-        if self._should_try_download_config_files(now.timestamp()):
-            try:
-                return self._download_config_files(now.timestamp())
-            except Exception as e:
-                logger.error('Failed to download config files, error: %s', e)
-                return None
-        return None
 
     def start(self) -> None:
         while True:
