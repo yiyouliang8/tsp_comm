@@ -11,11 +11,6 @@
 #include "libSysInfo/ISysInfoInterface.h"
 namespace py = pybind11;
 
-static bool keep_running = true;
-// 捕获 Ctrl+C / kill 信号，安全退出循环
-void signal_handler(int signal);
-
-
 /**
  * @brief C++ 封装 Python 类 MapConfigFileDownloader 的包装器
  * 允许通过 Pybind11 在 C++ 中直接调用 Python 脚本逻辑。

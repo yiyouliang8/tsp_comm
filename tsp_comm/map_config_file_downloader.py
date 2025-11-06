@@ -257,6 +257,9 @@ class MapConfigFileDownloader:
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
+                #删除压缩包
+                if os.path.exists(downloaded_file_name) and os.access(downloaded_file_name, os.W_OK):
+                    os.remove(downloaded_file_name)
                 return {"version": new_config_version, "files": extracted_files}
             else:
                 return {"version": -1, "files": []}

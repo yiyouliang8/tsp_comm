@@ -1,11 +1,6 @@
 #include "map_config_file_downloader.h"
 namespace py = pybind11;
 
-void signal_handler(int signal) {
-    std::cout << "\n[C++] Caught signal " << signal << ", exiting..." << std::endl;
-    keep_running = false;
-}
-
 MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
 {
     try {
@@ -116,103 +111,6 @@ void MapConfigFileDownloaderWrapper::start() {
     }
 }
 
-
-/**
- * @brief 安全地调用 Python try_download_once()
- * @return (version, files)
- */
-std::pair<int, std::vector<std::string>> MapConfigFileDownloaderWrapper::try_download_once() {
-    if (downloader_instance_.is_none()) {
-        std::cerr << "[C++] Downloader instance invalid" << std::endl;
-        return {-1, {}};
-    }
-
-    try {
-        py::object result = downloader_instance_.attr("try_download_once")();
-
-        // Python 返回 None
-        if (result.is_none()) {
-            std::cout << "[C++] Python 返回 None，无新文件" << std::endl;
-            return {-1, {}};
-        }
-
-        // 检查是否是字典
-        if (!py::isinstance<py::dict>(result)) {
-            std::cerr << "[C++] Python 返回类型错误: " << std::string(py::str(result)) << std::endl;
-            return {-1, {}};
-        }
-
-        py::dict result_dict = result.cast<py::dict>();
-
-        int version = -1;
-        std::vector<std::string> files;
-
-        // version
-        if (result_dict.contains("version")) {
-            try {
-                version = py::int_(result_dict["version"]);
-                std::cout << "version=" << version << std::endl;
-            } catch (const py::cast_error &e) {
-                std::cerr << "[C++] Python version 转换失败: " << e.what() << std::endl;
-            }
-        } else {
-            std::cerr << "[C++] Python 字典中缺少 'version' 键。" << std::endl;
-        }
-
-        // files
-        if (result_dict.contains("files")) {
-            py::object py_files_obj = result_dict["files"];
-            if (py::isinstance<py::list>(py_files_obj) || py::isinstance<py::tuple>(py_files_obj)) {
-                py::sequence seq = py_files_obj.cast<py::sequence>();
-                for (auto f : seq) {
-                    try {
-                        files.push_back(py::str(f));
-                    } catch (const py::cast_error &e) {
-                        std::cerr << "[C++] Python 文件名转换失败: " << e.what() << std::endl;
-                    }
-                }
-            } else {
-                std::cerr << "[C++] Python 'files' 不是 list/tuple 类型" << std::endl;
-            }
-
-            std::cout << "files = [";
-            for (const auto &f : files) {
-                std::cout << f << ", ";
-            }
-            std::cout << "]" << std::endl;
-        }
-
-        // 别忘了闭合 try 块
-        return {version, files};
-
-    } catch (const py::error_already_set& e) {
-        std::cerr << "[C++] 调用 try_download_once() 失败: " << e.what() << std::endl;
-        return {-1, {}};
-    } catch (...) {
-        std::cerr << "[C++] 未知异常 in try_download_once()" << std::endl;
-        return {-1, {}};
-    }
-}
-
-void MapConfigFileDownloaderWrapper::run_loop(int interval_seconds) {
-    std::cout << "[C++] 启动循环检测配置文件..." << std::endl;
-    std::signal(SIGINT,  signal_handler);
-    std::signal(SIGTERM, signal_handler);
-    while (keep_running) {
-        auto [version, files] = try_download_once();
-
-        if (version > 0 && !files.empty()) {
-            std::cout << "[C++] 检测到新文件，准备发布..." << std::endl;
-            //publish_new_files(version, files);
-        } else if (version < 0) {
-            std::cerr << "[C++] 下载失败或返回无效版本" << std::endl;
-        }
-
-        std::this_thread::sleep_for(std::chrono::seconds(interval_seconds));
-    }
-
-    std::cout << "[C++] 退出循环。" << std::endl;
-}
 
 std::pair<int, std::vector<std::string>>
 MapConfigFileDownloaderWrapper::download_config_files(double ts) {
