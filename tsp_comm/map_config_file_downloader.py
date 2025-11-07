@@ -12,27 +12,9 @@ import subprocess
 import time
 from tsp_api_client import APIClient
 import builtins
-
-# 1. C++ 会在 DailyRollingLogSink::BindPythonLoggingImpl 里创建 py_log_to_glog
-# builtins.py_log_to_glog(msg: str, level: str)
-
-class GlogHandler(logging.Handler):
-    def emit(self, record):
-        try:
-            msg = self.format(record)
-            level = record.levelname  # DEBUG, INFO, WARNING, ERROR, CRITICAL
-        except Exception:
-            msg = str(record)
-            level = "INFO"
-        builtins.py_log_to_glog(msg, level)
-
-logger = logging.getLogger()
-if not any(isinstance(h, GlogHandler) for h in logger.handlers):
-    handler = GlogHandler()
-    formatter = logging.Formatter('[PYTHON] %(asctime)s - %(levelname)s - %(name)s - %(message)s')
-    handler.setFormatter(formatter)
-    logger.addHandler(handler)
-logger.propagate = False
+import glog_bridge
+import logging
+logger = logging.getLogger(__name__)
 
 
 MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config/'

@@ -17,17 +17,16 @@ int main(int argc, char* argv[]) {
     // --- Step 1: 初始化 Glog ---
     const std::string app_name = argv[0];
     const std::string log_dir = "/log/qcraft";
-
-    google::InitGoogleLogging(app_name.c_str());
-    FLAGS_logtostderr = false;
+    FLAGS_logtostderr     = false;
     FLAGS_alsologtostderr = false;
-    FLAGS_log_prefix = false;
-    FLAGS_max_log_size = 10;  // 10MB
+    FLAGS_log_prefix      = false;
+    FLAGS_max_log_size    = 10;  // 10MB
     FLAGS_stop_logging_if_full_disk = true;
+    google::InitGoogleLogging(app_name.c_str());
+
 
     static glog_python_logging::DailyRollingLogSink sink(app_name, log_dir);
     google::AddLogSink(&sink);
-    sink.TryBindPython();  // 绑定 Python logging
 
     LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink.CurrentLogFile();
 

@@ -1,4 +1,5 @@
 #include "map_config_file_downloader.h"
+#include "logging.h"
 namespace py = pybind11;
 
 MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
@@ -16,10 +17,10 @@ MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
         // 3️获取 Python 类
         py_downloader_class_ = downloader_module.attr("MapConfigFileDownloader");
     } catch (const py::error_already_set &e) {
-        std::cerr << "[C++] Python import/init error: " << e.what() << std::endl;
+        LOG(ERROR) << "[C++] Python import/init error: " << e.what();
         py_downloader_class_ = py::none();
     } catch (...) {
-        std::cerr << "[C++] Unknown error when importing Python module\n";
+        LOG(ERROR) << "[C++] Unknown error when importing Python module\n";
         py_downloader_class_ = py::none();
     }
 }
@@ -29,18 +30,18 @@ int MapConfigFileDownloaderWrapper::Init() {
     bInitSuccess_ = false;
     mInterface = minieye::dolink::ISysInfoInterface::GetInstance();
     if (!mInterface) {
-        std::cerr << "ISysInfoInterface::GetInstance() failed" << std::endl;
+        LOG(ERROR) << "ISysInfoInterface::GetInstance() failed";
         return -1;
     }
     if (mInterface->Init() != 0) {
-        std::cout << "init failed" << std::endl;
+        LOG(ERROR) << "init failed";
         return -1;
     }
     downloader_instance_ = py::none();  
     std::vector<char> value(128);
     int iRet = mInterface->GetSN(value);
     if (iRet != 0) {
-        std::cerr << "GetSN failed\n"; 
+        LOG(ERROR) << "GetSN failed\n"; 
         return -1; 
     }
     sn_ = vectorToASCIIString(value);
@@ -48,7 +49,7 @@ int MapConfigFileDownloaderWrapper::Init() {
     memset(value.data(), 0, value.size());
     iRet = mInterface->GetVIN(value);
     if (iRet != 0) { 
-        std::cerr << "GetVIN failed\n"; 
+        LOG(ERROR) << "GetVIN failed\n"; 
         return -1; 
     }
     vin_ = vectorToASCIIString(value);
@@ -56,10 +57,10 @@ int MapConfigFileDownloaderWrapper::Init() {
     uint8_t type = 3;
     iRet = mInterface->GetEnvInfo(type);
     if (iRet != 0) { 
-        std::cerr << "GetEnvInfo failed\n"; 
+        LOG(ERROR) << "GetEnvInfo failed\n"; 
         return -1; 
     }
-    std::cout<<"env type="<<static_cast<int>(type)<<std::endl;
+    LOG(INFO)<<"env type="<<static_cast<int>(type);
     env_ = (type == static_cast<uint8_t>(Env::P)) ? "p" :
            (type == static_cast<uint8_t>(Env::PP)) ? "pp" : "qa";
 
@@ -67,20 +68,20 @@ int MapConfigFileDownloaderWrapper::Init() {
     memset(value.data(), 0, value.size());
     iRet = mInterface->GetCommunicationToken(value, valid_utc);
     if (iRet != 0) { 
-        std::cerr << "GetCommunicationToken failed\n"; 
+        LOG(ERROR) << "GetCommunicationToken failed\n"; 
         return -1; 
     }
     
     //valid_utc 过期判断
     com_key_ = vectorToHexString(value);
     
-    std::cout << "vin_    = " << vin_ << "\n"
+    LOG(INFO) << "vin_    = " << vin_ << "\n"
               << "sn_     = " << sn_ << "\n"
               << "com_key_= " << com_key_ << "\n"
-              << "env_    = " << env_ << std::endl;
+              << "env_    = " << env_ ;
 
     if (py_downloader_class_.is_none()) {
-        std::cerr << "[C++] py_downloader_class_ invalid — call .\n";
+        LOG(ERROR) << "[C++] py_downloader_class_ invalid — call .\n";
         return -1;
     }
     // 创建 Python 类实例
@@ -88,26 +89,26 @@ int MapConfigFileDownloaderWrapper::Init() {
         py::gil_scoped_acquire gil;
         // 使用位置参数实例化 Python 类
         downloader_instance_ = py_downloader_class_(vin_, sn_, com_key_, env_);
-        std::cout << "[C++] Downloader 实例创建成功" << std::endl;
+        LOG(ERROR) << "[C++] Downloader 实例创建成功";
     } catch (const py::error_already_set& e) {
-        std::cerr << "[C++] Python 初始化失败: " << e.what() << std::endl;
+        LOG(ERROR) << "[C++] Python 初始化失败: " << e.what();
         return -1;
     }
     bInitSuccess_ = true;
-    std::cout << "[C++] Downloader 实例创建成功" << std::endl;
+    LOG(ERROR) << "[C++] Downloader 实例创建成功";
     return 0;
 }
 
 void MapConfigFileDownloaderWrapper::start() {
     if (downloader_instance_.is_none()) {
-        std::cerr << "[C++] Downloader instance invalid" << std::endl;
+        LOG(ERROR) << "[C++] Downloader instance invalid" ;
         return;
     }
 
     try {
          py::object result = downloader_instance_.attr("start")();
     } catch (const py::error_already_set& e) {
-        std::cerr << "[C++] 调用 start() 失败: " << e.what() << std::endl;
+        LOG(ERROR) << "[C++] 调用 start() 失败: " << e.what();
     }
 }
 
@@ -115,7 +116,7 @@ void MapConfigFileDownloaderWrapper::start() {
 std::pair<int, std::vector<std::string>>
 MapConfigFileDownloaderWrapper::download_config_files(double ts) {
     if (downloader_instance_.is_none()) {
-        std::cerr << "[C++] Downloader instance invalid — call Init() and check return value before usage.\n";
+        LOG(ERROR) << "[C++] Downloader instance invalid — call Init() and check return value before usage.\n";
         return {-1, {}};
     }
     try {
@@ -124,7 +125,7 @@ MapConfigFileDownloaderWrapper::download_config_files(double ts) {
 
         // 检查 Python 是否返回 None
         if (result.is_none()) {
-            std::cerr << "[C++] Python 返回 None，可能下载失败或无可用配置文件。" << std::endl;
+            LOG(ERROR) << "[C++] Python 返回 None，可能下载失败或无可用配置文件。" << std::endl;
             return {-1, {}};
         }
 
@@ -139,12 +140,12 @@ MapConfigFileDownloaderWrapper::download_config_files(double ts) {
             if (res_dict.contains("version")) {
                 try {
                     version = py::int_(res_dict["version"]);
-                    std::cout << "version=" << version << std::endl;
+                    LOG(ERROR) << "version=" << version << std::endl;
                 } catch (const py::cast_error &e) {
-                    std::cerr << "[C++] Python version 转换失败: " << e.what() << std::endl;
+                    LOG(ERROR) << "[C++] Python version 转换失败: " << e.what() << std::endl;
                 }
             } else {
-                std::cerr << "[C++] Python 字典中缺少 'version' 键。" << std::endl;
+                LOG(ERROR) << "[C++] Python 字典中缺少 'version' 键。" << std::endl;
             }
 
             // files
@@ -156,44 +157,44 @@ MapConfigFileDownloaderWrapper::download_config_files(double ts) {
                         try {
                             files.push_back(py::str(f));
                         } catch (const py::cast_error &e) {
-                            std::cerr << "[C++] Python 文件名转换失败: " << e.what() << std::endl;
+                            LOG(ERROR) << "[C++] Python 文件名转换失败: " << e.what() << std::endl;
                         }
                     }
                 } else {
-                    std::cerr << "[C++] Python 'files' 不是 list/tuple 类型" << std::endl;
+                    LOG(ERROR) << "[C++] Python 'files' 不是 list/tuple 类型" << std::endl;
                 }
 
-                std::cout << "files = [";
+                LOG(INFO) << "files = [";
                 for (const auto &f : files) {
-                    std::cout << f << ", ";
+                    LOG(INFO) << f << ", ";
                 }
-                std::cout << "]" << std::endl;
+                LOG(INFO) << "]" << std::endl;
             } else {
-                std::cerr << "[C++] Python 字典中缺少 'files' 键。" << std::endl;
+               LOG(ERROR) << "[C++] Python 字典中缺少 'files' 键。";
             }
         }
         // 其他返回类型
         else {
-            std::cerr << "[C++] 未知的 Python 返回类型: " << std::string(py::str(result)) << std::endl;
+            LOG(ERROR) << "[C++] 未知的 Python 返回类型: " << std::string(py::str(result));
         }
         return {version, files};
 
     } catch (const py::cast_error &e) {
-        std::cerr << "[C++] Python 类型转换失败: " << e.what() << std::endl;
+        LOG(ERROR) << "[C++] Python 类型转换失败: " << e.what();
         return {-2, {}};
     } catch (const py::error_already_set &e) {
-        std::cerr << "[C++] 调用 _download_config_files() 失败: " << e.what() << std::endl;
+        LOG(ERROR) << "[C++] 调用 _download_config_files() 失败: " << e.what();
         return {-3, {}};
     } catch (const std::exception &e) {
-        std::cerr << "[C++] 未知异常: " << e.what() << std::endl;
+        LOG(ERROR) << "[C++] 未知异常: " << e.what() ;
         return {-4, {}};
     }
 }
 
 void MapConfigFileDownloaderWrapper::cleanup() noexcept {
     try {
-        std::cerr << "[C++] cleanup() start: Py_IsInitialized=" << Py_IsInitialized()
-                  << " downloader_none=" << downloader_instance_.is_none() << std::endl;
+        LOG(INFO) << "[C++] cleanup() start: Py_IsInitialized=" << Py_IsInitialized()
+                  << " downloader_none=" << downloader_instance_.is_none();
         if (!Py_IsInitialized()) return;
         py::gil_scoped_acquire gil;
         // 打印线程信息
@@ -201,7 +202,7 @@ void MapConfigFileDownloaderWrapper::cleanup() noexcept {
             py::gil_scoped_acquire gil;
             auto threading = py::module::import("threading");
             py::object tlist = threading.attr("enumerate")();
-            std::cout << "[C++] Python threads: " << std::string(py::str(tlist)) << std::endl;
+            LOG(INFO) << "[C++] Python threads: " << std::string(py::str(tlist)) << std::endl;
         } catch(...) {}
 
         // 尝试调用 stop/join（如果存在）
@@ -210,8 +211,8 @@ void MapConfigFileDownloaderWrapper::cleanup() noexcept {
                 if (py::hasattr(downloader_instance_, "stop")) downloader_instance_.attr("stop")();
                 if (py::hasattr(downloader_instance_, "join")) downloader_instance_.attr("join")();
             } catch (const py::error_already_set &e) {
-                std::cerr << "[C++] error calling stop/join: " << e.what() << std::endl;
-            } catch(...) { std::cerr << "[C++] unknown error calling stop/join\n"; }
+                LOG(ERROR) << "[C++] error calling stop/join: " << e.what() ;
+            } catch(...) { LOG(ERROR) << "[C++] unknown error calling stop/join\n"; }
         }
 
         // 断开引用
@@ -219,26 +220,26 @@ void MapConfigFileDownloaderWrapper::cleanup() noexcept {
             downloader_instance_ = py::none();
             py_downloader_class_ = py::none();
         } catch (const py::error_already_set &e) {
-            std::cerr << "[C++] py error resetting objects: " << e.what() << std::endl;
+            LOG(ERROR) << "[C++] py error resetting objects: " << e.what();
         }
-        std::cerr << "[C++] cleanup() finished" << std::endl;
+        LOG(ERROR) << "[C++] cleanup() finished" ;
     } catch (...) {
-        std::cerr << "[C++] cleanup(): unexpected error ignored\n";
+        LOG(ERROR) << "[C++] cleanup(): unexpected error ignored\n";
     }
 }
 
 
 MapConfigFileDownloaderWrapper::~MapConfigFileDownloaderWrapper() {
-    std::cerr << "[C++] ~MapConfigFileDownloaderWrapper() called" << std::endl;
+    LOG(ERROR) << "[C++] ~MapConfigFileDownloaderWrapper() called" ;
     // 尽量捕获所有异常，防止 terminate
     try {
         // 先 cleanup Python 相关资源
         try {
             cleanup();  // cleanup 内部已做异常保护
         } catch (const std::exception &e) {
-            std::cerr << "[C++] Exception in cleanup(): " << e.what() << std::endl;
+            LOG(ERROR) << "[C++] Exception in cleanup(): " << e.what() ;
         } catch (...) {
-            std::cerr << "[C++] Unknown exception in cleanup()" << std::endl;
+            LOG(ERROR) << "[C++] Unknown exception in cleanup()" ;
         }
 
         // 再安全释放 C++ 内部资源（如 nnmsg 或其他库对象）
@@ -250,15 +251,15 @@ MapConfigFileDownloaderWrapper::~MapConfigFileDownloaderWrapper() {
             // 如果你还有其他库对象，也在这里 reset 或调用安全释放函数
             // e.g. nnmsg::destroy() 或类似接口
         } catch (const std::exception &e) {
-            std::cerr << "[C++] Exception releasing library resources: " << e.what() << std::endl;
+            LOG(ERROR) << "[C++] Exception releasing library resources: " << e.what() ;
         } catch (...) {
-            std::cerr << "[C++] Unknown exception releasing library resources" << std::endl;
+            LOG(ERROR) << "[C++] Unknown exception releasing library resources";
         }
 
     } catch (...) {
-        std::cerr << "[C++] Unexpected exception in destructor ignored" << std::endl;
+        LOG(ERROR) << "[C++] Unexpected exception in destructor ignored" ;
     }
 
-    std::cerr << "[C++] ~MapConfigFileDownloaderWrapper() finished" << std::endl;
+    LOG(INFO) << "[C++] ~MapConfigFileDownloaderWrapper() finished" ;
 }
 

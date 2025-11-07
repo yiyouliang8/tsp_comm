@@ -21,9 +21,8 @@ public:
         if (!Py_IsInitialized()) {
             throw std::runtime_error("Python interpreter must be initialized before creating DailyRollingLogSink");
         }
-
-        OpenLogFile();
         TryBindPython();
+        OpenLogFile();
     }
 
     ~DailyRollingLogSink() override {
@@ -142,34 +141,42 @@ public:
         namespace py = pybind11;
         py::module builtins = py::module::import("builtins");
 
-        builtins.attr("py_log_to_glog") = py::cpp_function([](const std::string &msg, const std::string &level){
-            if(level=="DEBUG") LOG(INFO) << "[PYTHON-DEBUG] " << msg;
-            else if(level=="INFO") LOG(INFO) << "[PYTHON] " << msg;
-            else if(level=="WARNING") LOG(WARNING) << "[PYTHON-WARN] " << msg;
-            else if(level=="ERROR") LOG(ERROR) << "[PYTHON-ERROR] " << msg;
-            else LOG(INFO) << "[PYTHON] " << msg;
-        });
+        builtins.attr("py_log_to_glog") = py::cpp_function(
+            [](const std::string &msg, const std::string &level,
+               const std::string &file, int line) {
+                try {
+                    if(level=="DEBUG") LOG(INFO) << "[PYTHON-DEBUG] [" << file << ":" << line << "] " << msg;
+                    else if(level=="INFO") LOG(INFO) << "[PYTHON] [" << file << ":" << line << "] " << msg;
+                    else if(level=="WARNING") LOG(WARNING) << "[PYTHON-WARN] [" << file << ":" << line << "] " << msg;
+                    else if(level=="ERROR") LOG(ERROR) << "[PYTHON-ERROR] [" << file << ":" << line << "] " << msg;
+                    else LOG(INFO) << "[PYTHON] [" << file << ":" << line << "] " << msg;
+                } catch (const std::exception &e) {
+                    fprintf(stderr, "py_log_to_glog error: %s\n", e.what());
+                }
+            }
+        );
 
         py::exec(R"(
-import logging
-class GlogHandler(logging.Handler):
-    def emit(self, record):
-        try:
-            msg = self.format(record)
-            level = record.levelname
-        except Exception:
-            msg = str(record)
-            level = "INFO"
-        py_log_to_glog(msg, level)
+    import logging
 
-logger = logging.getLogger()
-if not any(isinstance(h, GlogHandler) for h in logger.handlers):
-    handler = GlogHandler()
-    formatter = logging.Formatter('[PYTHON] %(asctime)s - %(levelname)s - %(name)s - %(message)s')
-    handler.setFormatter(formatter)
-    logger.addHandler(handler)
-)", py::globals());
+    class GlogHandler(logging.Handler):
+        def emit(self, record):
+            try:
+                msg = self.format(record)
+                py_log_to_glog(msg, record.levelname, record.pathname, record.lineno)
+            except Exception as e:
+                py_log_to_glog(f"[PYTHON-HANDLER-ERROR] {e}", "ERROR", "<unknown>", 0)
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG)
+    if not any(isinstance(h, GlogHandler) for h in root_logger.handlers):
+        handler = GlogHandler()
+        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(name)s - %(filename)s:%(lineno)d - %(message)s')
+        handler.setFormatter(formatter)
+        root_logger.addHandler(handler)
+    )", py::globals());
     }
+
 
 private:
     std::string app_name_;

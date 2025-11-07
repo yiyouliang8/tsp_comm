@@ -148,6 +148,7 @@ add_custom_command(
             --include-package=socket
             #--include-data-file=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/certifi/cacert.pem=certifi/cacert.pem
             --follow-import-to=tsp_api_client
+            --follow-import-to=glog_bridge
             --nofollow-import-to=numpy
             ${CMAKE_SOURCE_DIR}/map_config_file_downloader.py
     DEPENDS

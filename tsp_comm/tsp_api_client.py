@@ -17,27 +17,10 @@ from pathlib import Path
 import binascii
 from enum import IntEnum
 import builtins
+import glog_bridge
+import logging
 
-class GlogHandler(logging.Handler):
-    def emit(self, record):
-        try:
-            msg = self.format(record)
-            level = record.levelname  # DEBUG, INFO, WARNING, ERROR, CRITICAL
-        except Exception:
-            msg = str(record)
-            level = "INFO"
-        builtins.py_log_to_glog(msg, level)
-
-logger = logging.getLogger()
-if not any(isinstance(h, GlogHandler) for h in logger.handlers):
-    handler = GlogHandler()
-    formatter = logging.Formatter('[PYTHON] %(asctime)s - %(levelname)s - %(name)s - %(message)s')
-    handler.setFormatter(formatter)
-    logger.addHandler(handler)
-
-# 禁止向 root logger 传播，避免重复打印
-logger.propagate = False
-
+logger = logging.getLogger(__name__)
 MAP_CONFIG_FILE_ROOT_PATH  = '/map/map_odd_config/'
 MAP_CONFIG_TYPE_TO_CONFIG_FILENAME_DICT = {
     #0: 'city_white_list',
