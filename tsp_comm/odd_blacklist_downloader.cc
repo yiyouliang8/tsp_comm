@@ -1,32 +1,64 @@
-#include <iostream>
-#include "map_config_file_downloader.h" 
+#include <glog/logging.h>
+#include <csignal>
+#include <pybind11/embed.h>
 #include "logging.h"
+#include "map_config_file_downloader.h"
 
-bool gKeep_running;
-void signal_handler_main(int signal) {
-    std::cout << "\n[C++] Caught signal " << signal << ", exiting..." << std::endl;
+namespace py = pybind11;
+
+volatile bool gKeep_running = true;
+
+void signal_handler_main(int sig) {
     gKeep_running = false;
 }
 
 int main(int argc, char* argv[]) {
-    glog_python_logging::DailyRollingLogSink sink(argv[0], "/log/qcraft");
-    google::AddLogSink(&sink);
+    py::scoped_interpreter guard{};  // Python 初始化
+    // --- Step 1: 初始化 Glog ---
+    const std::string app_name = argv[0];
+    const std::string log_dir = "/log/qcraft";
 
-    LOG(INFO)<<"Starting map_config_file_downloader...";
-    std::signal(SIGINT,  signal_handler_main);
+    google::InitGoogleLogging(app_name.c_str());
+    FLAGS_logtostderr = false;
+    FLAGS_alsologtostderr = false;
+    FLAGS_log_prefix = false;
+    FLAGS_max_log_size = 10;  // 10MB
+    FLAGS_stop_logging_if_full_disk = true;
+
+    static glog_python_logging::DailyRollingLogSink sink(app_name, log_dir);
+    google::AddLogSink(&sink);
+    sink.TryBindPython();  // 绑定 Python logging
+
+    LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink.CurrentLogFile();
+
+    // --- Step 2: 初始化信号处理 ---
+    std::signal(SIGINT, signal_handler_main);
     std::signal(SIGTERM, signal_handler_main);
-    gKeep_running = true;
-    py::scoped_interpreter guard{};
+
+
+    // --- Step 4: 启动业务逻辑 ---
+    LOG(INFO) << "Starting map_config_file_downloader...";
+
     MapConfigFileDownloaderWrapper downloader;
     downloader.Init();
-    while (!downloader.InitSuccess() && gKeep_running){
-        std::cerr << "downloader.Init() failed ,wait 120s retry Init" << std::endl;
-        sleep(120);
+
+    while (!downloader.InitSuccess() && gKeep_running) {
+        LOG(WARNING) << "downloader.Init() failed, waiting 120s to retry Init";
+        std::this_thread::sleep_for(std::chrono::seconds(120));
         downloader.Init();
     }
-    std::cout << "downloader.Init() success" << std::endl;
-    downloader.start();
-    downloader.cleanup(); 
+
+    if (!gKeep_running) {
+        LOG(INFO) << "Terminated before initialization succeeded.";
+    } else {
+        LOG(INFO) << "downloader.Init() success";
+        downloader.start();
+        downloader.cleanup();
+    }
+
+    // --- Step 5: 清理 glog ---
+    google::RemoveLogSink(&sink);
+    google::ShutdownGoogleLogging();
     return 0;
 }
 

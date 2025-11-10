@@ -10,17 +10,28 @@ import os
 import shutil
 import subprocess
 import time
-
 from tsp_api_client import APIClient
+import builtins
 
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-if not logger.hasHandlers():
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.DEBUG)
-    formatter = logging.Formatter('%(levelname)s:%(asctime)s %(filename)s:%(lineno)d] %(message)s')
-    console_handler.setFormatter(formatter)
-    logger.addHandler(console_handler)
+# 1. C++ 会在 DailyRollingLogSink::BindPythonLoggingImpl 里创建 py_log_to_glog
+# builtins.py_log_to_glog(msg: str, level: str)
+
+class GlogHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            msg = self.format(record)
+            level = record.levelname  # DEBUG, INFO, WARNING, ERROR, CRITICAL
+        except Exception:
+            msg = str(record)
+            level = "INFO"
+        builtins.py_log_to_glog(msg, level)
+
+logger = logging.getLogger()
+if not any(isinstance(h, GlogHandler) for h in logger.handlers):
+    handler = GlogHandler()
+    formatter = logging.Formatter('[PYTHON] %(asctime)s - %(levelname)s - %(name)s - %(message)s')
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
 logger.propagate = False
 
 
@@ -257,6 +268,9 @@ class MapConfigFileDownloader:
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
+                #删除压缩包
+                if os.path.exists(downloaded_file_name) and os.access(downloaded_file_name, os.W_OK):
+                    os.remove(downloaded_file_name)
                 return {"version": new_config_version, "files": extracted_files}
             else:
                 return {"version": -1, "files": []}
