@@ -11,10 +11,8 @@ MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
     try {
         py::gil_scoped_acquire gil;
 
-        // 1️设置 Python 模块路径为 Nuitka 输出目录
+        // 1️设置 Python 模块路径
         py::module sys = py::module::import("sys");
-        sys.attr("path").attr("insert")(0, "/map/baidu_ldmap/nuitka_so");
-
         py::print(sys.attr("path"));
         // 2️导入 Nuitka 编译生成的 .so 模块
         // 注意 import 时只用模块名，不带 .so 后缀
