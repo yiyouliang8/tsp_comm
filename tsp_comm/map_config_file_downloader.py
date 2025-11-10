@@ -11,17 +11,16 @@ import shutil
 import subprocess
 import time
 
-from infrastructure.tools.log_uploader.api_client import APIClient
+from tsp_api_client import APIClient
 
 
 MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config'
 MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT = {
-    0: 'city_white_list',
-    1: 'map_config_file',
-    2: 'path_white_list',
+#    0: 'city_white_list',
+#    1: 'map_config_file',
+#    2: 'path_white_list',
     3: 'path_black_list',
 }
-COMPRESS_SUFFIX_SET = ['.tar.gz', '.tar.xz']
 MAP_CONFIG_VERSION_FILE_SUFFIX = '.version'
 # request once every 10H.
 REQUEST_TIME_INTERVAL = 36000
@@ -30,17 +29,14 @@ DOWNLOAD_ERROR_TIME_INTERVAL = 300
 
 logger = logging.getLogger(__name__)
 
-
 class MapConfigFileDownloader:
-    def __init__(self, vin: str, sn: str, hardware_version: str, com_key: str) -> None:
+    def __init__(self, vin: str, sn: str, com_key: str) -> None:
         self._vin = vin
         self._sn = sn
-        self._hardware_version = hardware_version
         self._com_key = com_key
         self._client = APIClient(
             vin=self._vin,
             sn=self._sn,
-            hardware_version=self._hardware_version,
             key=bytes.fromhex(self._com_key),
         )
         self._last_download_timestamp = -1.0
@@ -131,7 +127,7 @@ class MapConfigFileDownloader:
                 files.append(line[len("Path = "):].strip())
         return files
 
-    def     (self, download_timestamp):
+    def _download_config_files(self, download_timestamp):
         self._last_download_timestamp = download_timestamp
         for (
             config_type,
@@ -154,7 +150,6 @@ class MapConfigFileDownloader:
                     config_type         = config_type,
                     config_version      = config_version,
                     config_save_path    = MAP_CONFIG_FILE_ROOT_PATH,
-                    #compress_suffix_set = COMPRESS_SUFFIX_SET,
                     extra_params={},
                 )
             except Exception as e:
@@ -195,12 +190,12 @@ class MapConfigFileDownloader:
                     abs_path = os.path.join(MAP_CONFIG_FILE_ROOT_PATH, f)
                     if os.path.exists(abs_path):
                         extracted_files.append(abs_path)
-                    else
+                    else:
                         print(abs_path," not exsits after extracting 7z files ")
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
-                return extracted_files
+                return {"version": new_config_version, "files": extracted_files}
 
     def start(self) -> None:
         while True:
@@ -226,16 +221,16 @@ if __name__ == '__main__':
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        '--vin', default='', help='Vehicle Identification Number for log uploading.'
+        '--vin', default='LSJA1000000000001', help='Vehicle Identification Number for log uploading.'
     )
-    parser.add_argument('--sn', default='', help='Serial Number for log uploading.')
-    parser.add_argument('--hardware_version', default='', help='Hardware version to get env.')
+    parser.add_argument('--sn', default='SN1000000000001', help='Serial Number for log uploading.')
     parser.add_argument('--com_key', default='', help='The com key for uploading file.')
     args = parser.parse_args()
     map_config_downloader = MapConfigFileDownloader(
         args.vin,
         args.sn,
-        args.hardware_version,
         args.com_key,
     )
-    map_config_downloader.start()
+    now = datetime.datetime.now()
+    map_config_downloader._download_config_files(now.timestamp())
+    #map_config_downloader.start()

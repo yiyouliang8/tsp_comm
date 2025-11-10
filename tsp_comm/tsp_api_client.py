@@ -16,22 +16,24 @@ import typing as tp
 import requests
 from pathlib import Path
 import binascii
+from enum import IntEnum
 
 logger = logging.getLogger(__name__)
 
-COMKEY_STORE_PATH          = '/var/pony/immutable_data/key_updater_data/enc_key_store'
-ENV_STORE_PATH             = '/var/pony/immutable_data/vehicle_mode'
-COMKEY_OUTPUT_PATH         = '/tmp/comkey_output_path'
-MAP_CONFIG_FILE_ROOT_PATH  = '/map/map_odd_config'
+MAP_CONFIG_FILE_ROOT_PATH  = '/map/map_odd_config/'
 
-ENV_P_HARDWARE_VERSIONS = ['0x3042', '0x1043', '0x143']
 MAP_CONFIG_TYPE_TO_CONFIG_FILENAME_DICT = {
-    0: 'city_white_list',
-    1: 'map_config_file',
-    2: 'path_white_list',
+    #0: 'city_white_list',
+    #1: 'map_config_file',
+    #2: 'path_white_list',
     3: 'path_black_list',
 }
 
+class ConfigType(IntEnum):
+    CITY_WHITE_LIST = 0
+    MAP_CONFIG_FILE = 1
+    PATH_WHITE_LIST = 2
+    PATH_BLACK_LIST = 3
 
 def _aes128cbc_encrypt(key: bytes, data: bytes, *, iv: bytes = b'\x00' * 16) -> bytes:
     """
@@ -67,7 +69,7 @@ class APIClient:
         *,
         vin: str,
         sn: str,
-        env: str = '',
+        env: str = 'qa',
         key: bytes = b'',
         debug_mode: bool = False,
     ):
@@ -198,7 +200,6 @@ class APIClient:
 
         if resp is not None:
             result = resp.json()
-
             result_code = result.get('code', -1)
             if result_code != 0:
                 self._last_request_failure = True
@@ -213,7 +214,6 @@ class APIClient:
                 raise APIError(f'API error: {result}')
             self._last_request_failure = False
             self._request_time_invalid = False
-
         return result.get('data', {})
 
     def upload(self, filepath: pathlib.Path, extra_params: tp.Dict[str, str]):
@@ -261,7 +261,6 @@ class APIClient:
         config_type: int,
         config_version: int,
         config_save_path: str,
-        compress_suffix_set: list,
         extra_params: tp.Dict[str, str],
     ) -> int:
         config_filename = MAP_CONFIG_TYPE_TO_CONFIG_FILENAME_DICT[config_type]
@@ -282,13 +281,13 @@ class APIClient:
         logger.error('Perpare finish, downloading file...')
 
         if prepare_result['versionMark'] == False:
-            logger.error('Config file %s does not exist, skip downloading.', config_filename)
+            logger.error('versionMark==False Config file %s does not exist, skip downloading.', config_filename)
             return -1, ''
 
         new_config_version    = prepare_result['newVersion']
         if new_config_version == config_version:
             logger.error(
-                'Current config file %s is the latest version, skip downloading.',
+                'new_config_version == config_version, Current config file %s is the latest version, skip downloading.',
                 config_filename,
             )
             return -1, ''
@@ -298,11 +297,11 @@ class APIClient:
         file_data        = prepare_result['fileData']
         request_id       = prepare_result['requestId']
         file_name        = prepare_result['fileName']
-        local_file_name  = self.hex_to_7z(hex_data=file_data, output_dir=MAP_CONFIG_FILE_ROOT_PATH, filename=file_name, expected_md5=md5)
-
+        if config_type == ConfigType.PATH_BLACK_LIST.value:
+            local_file_name  = self.hex_to_7z(hex_data=file_data, output_dir=config_save_path, filename=file_name, expected_md5=md5)
         return new_config_version, local_file_name
 
-    def hex_to_7z(hex_data: str, output_dir: str = MAP_CONFIG_FILE_ROOT_PATH, filename: str = "odd_blacklist.7z", expected_md5: str):
+    def hex_to_7z(hex_data: str, filename: str , expected_md5: str,output_dir: str = MAP_CONFIG_FILE_ROOT_PATH):
         """
         将十六进制字符串转换为 .7z 文件并自动解压
         :param hex_data: 十六进制字符串（可以带空格或换行）
@@ -318,7 +317,7 @@ class APIClient:
         # 创建解压目录
         os.makedirs(output_dir, exist_ok=True)
         
-        compressed_file_path  = os.path.join(output_dir,  'odd_config_data.7z')
+        compressed_file_path  = os.path.join(output_dir,  filename)
 
         tmp_path = compressed_file_path + ".tmp"
         with open(tmp_path, 'wb') as f:
@@ -368,29 +367,28 @@ if __name__ == '__main__':
     logging.basicConfig(level=logging.DEBUG)
 
     parser = argparse.ArgumentParser()
-    parser.add_argument('filepath', help='File to upload')
-    parser.add_argument('--vin', default='LSJA1000000000001', help='Vehicle Identification Number')
-    parser.add_argument('--sn', default='SN1000000000001', help='Serial Number')
-    parser.add_argument('--hardware_version', default='4162', help='Hardware version to get env.')
+    parser.add_argument('--filepath', default=MAP_CONFIG_FILE_ROOT_PATH, help='File to upload or download save path')
+    parser.add_argument('--vin',      default='LSJA1000000000001',  help='Vehicle Identification Number')
+    parser.add_argument('--sn',       default='SN1000000000001',    help='Serial Number')
+    parser.add_argument('--hardware_version', default='4162',  help='Hardware version to get env.')
     parser.add_argument(
         '--key', default='', help='AES128-CBC key. By default, will get from system.'
     )
-    parser.add_argument('--debug-mode', action='store_true')
+    parser.add_argument('--debug-mode', action='store_true', default=True)
     parser.add_argument(
-        '--config-type', default=0, help='The config type of the config file to be downloaded.'
+        '--config-type', default=3, help='The config type of the config file to be downloaded.'
     )
     parser.add_argument(
         '--config-version',
         default=0,
         help='The config version of the config file to be downloaded.',
     )
-    parser.add_argument('--download', action='store_true')
+    parser.add_argument('--download', action='store_true',default=True)
     args = parser.parse_args()
 
     client = APIClient(
         vin=args.vin,
         sn=args.sn,
-        hardware_version=args.hardware_version,
         key=bytes.fromhex(args.key),
         debug_mode=args.debug_mode,
     )
