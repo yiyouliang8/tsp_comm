@@ -1,0 +1,26 @@
+#IncludeRegexLine: ^[ 	]*[#%][ 	]*(include|import)[ 	]*[<"]([^">]+)([">])
+
+#IncludeRegexScan: ^.*$
+
+#IncludeRegexComplain: ^$
+
+#IncludeRegexTransform: 
+
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/map_config_file_downloader.h
+string
+-
+vector
+-
+utility
+-
+iostream
+-
+pybind11/embed.h
+-
+
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/test_downloader.cc
+iostream
+-
+map_config_file_downloader.h
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/map_config_file_downloader.h
+

@@ -1,0 +1,6 @@
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build_arm/CMakeFiles/rebuild_cache.dir
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build_arm/CMakeFiles/edit_cache.dir
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build_arm/CMakeFiles/odd_blacklist_downloader.dir
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build_arm/CMakeFiles/map_config_downloader.dir
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build_arm/CMakeFiles/rename_nuitka_so.dir
+/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build_arm/CMakeFiles/generate_nuitka_so.dir
