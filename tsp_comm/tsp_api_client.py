@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-
 # Copyright @2025 ROX Inc. All rights reserved.
 
 import argparse
@@ -19,9 +18,18 @@ import binascii
 from enum import IntEnum
 
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
+# 避免重复添加 handler
+if not logger.hasHandlers():
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.DEBUG)
+    formatter = logging.Formatter('%(levelname)s:%(asctime)s %(filename)s:%(lineno)d] %(message)s')
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
 
+# 禁止向 root logger 传播，避免重复打印
+logger.propagate = False
 MAP_CONFIG_FILE_ROOT_PATH  = '/map/map_odd_config/'
-
 MAP_CONFIG_TYPE_TO_CONFIG_FILENAME_DICT = {
     #0: 'city_white_list',
     #1: 'map_config_file',
@@ -42,7 +50,6 @@ def _aes128cbc_encrypt(key: bytes, data: bytes, *, iv: bytes = b'\x00' * 16) -> 
     return subprocess.check_output(
         ['openssl', 'enc', '-aes-128-cbc', '-K', key.hex(), '-iv', iv.hex()], input=data
     )
-
 
 def _get_comkey_from_system() -> bytes:
     logging.error('Getting comkey from system...')
@@ -111,15 +118,15 @@ class APIClient:
         logger.error('Current env is %s', self._env)
 
         if self._env == 'p':
-            self._upload_prepare_url = self._upload_prepare_url.replace('qa-adcu', 'adcu')
-            self._upload_report_url = self._upload_report_url.replace('qa-adcu', 'adcu')
+            self._upload_prepare_url   = self._upload_prepare_url.replace('qa-adcu', 'adcu')
+            self._upload_report_url    = self._upload_report_url.replace('qa-adcu', 'adcu')
             self._download_prepare_url = self._download_prepare_url.replace('qa-adcu', 'adcu')
-            self._download_report_url = self._download_report_url.replace('qa-adcu', 'adcu')
+            self._download_report_url  = self._download_report_url.replace('qa-adcu', 'adcu')
         elif self._env == 'pp':
-            self._upload_prepare_url = self._upload_prepare_url.replace('qa-adcu', 'pp-adcu')
-            self._upload_report_url = self._upload_report_url.replace('qa-adcu', 'pp-adcu')
+            self._upload_prepare_url   = self._upload_prepare_url.replace('qa-adcu', 'pp-adcu')
+            self._upload_report_url    = self._upload_report_url.replace('qa-adcu', 'pp-adcu')
             self._download_prepare_url = self._download_prepare_url.replace('qa-adcu', 'pp-adcu')
-            self._download_report_url = self._download_report_url.replace('qa-adcu', 'pp-adcu')
+            self._download_report_url  = self._download_report_url.replace('qa-adcu', 'pp-adcu')
 
         self._vin = vin
         self._sn  = sn
@@ -127,7 +134,7 @@ class APIClient:
         self._debug_mode = debug_mode
 
         if len(self._key) != 16:
-                logging.error('Key length must be 16, this key will not work.')
+            logging.error('Key length must be 16, this key will not work.')
 
     def _get_or_post_with_auth(
         self, url: str, body: tp.Dict[str, tp.Any], method: str
@@ -164,7 +171,8 @@ class APIClient:
                 separators=(',', ':'),
             ).encode()
         else:
-            raise KeyError(f'Not supported method: {method}')
+            logger.error(f'Not supported method: {method}')
+            return None
 
         if self._debug_mode or self._env == 'qa':
             headers.update(
@@ -192,11 +200,13 @@ class APIClient:
                 logger.debug('POST to %s, header=%s, body=%s', url, headers, content)
                 resp = requests.post(url, headers=headers, data=content)
             else:
-                raise KeyError(f'Not supported method: {method}')
+                logger.error(f'Not supported method: {method}')
+                return None
             resp.raise_for_status()
         except Exception as e:
             self._last_request_failure = True
-            raise APIError(f'API error: {e}')
+            logging.error(f'API error: {e}')
+            return None
 
         if resp is not None:
             result = resp.json()
@@ -231,7 +241,7 @@ class APIClient:
         logger.error('Perpare finish, uploading file...')
 
         upload_url = prepare_result['uploadUrl']
-        seq_no = prepare_result['seqNo']
+        seq_no     = prepare_result['seqNo']
 
         if os.path.splitext(filepath.name)[1] == '.tar.xz':
             # Upload tar.xz file.
@@ -272,12 +282,15 @@ class APIClient:
         prepare_result = self._get_or_post_with_auth(
             self._download_prepare_url,
             {
-                'configType': str(config_type),
+                'configType':  str(config_type),
                 'fileVersion': int(config_version),
             },
             'get',
         )
-        logger.error('Prepare result: %s', prepare_result)
+        if not prepare_result or not prepare_result.keys():
+            logger.error("[ERROR] _get_or_post_with_auth() 返回空结果，跳过后续处理")
+            return -1, ''
+        logger.info('Prepare result: %s', prepare_result)
         logger.error('Perpare finish, downloading file...')
 
         if prepare_result['versionMark'] == False:
@@ -301,15 +314,27 @@ class APIClient:
             local_file_name  = self.hex_to_7z(hex_data=file_data, output_dir=config_save_path, filename=file_name, expected_md5=md5)
         return new_config_version, local_file_name
 
-    def hex_to_7z(self, hex_data: str, filename: str , expected_md5: str,output_dir: str = MAP_CONFIG_FILE_ROOT_PATH):
+    def hex_to_7z(self, *, hex_data: str, filename: str , expected_md5: str,output_dir: str = MAP_CONFIG_FILE_ROOT_PATH):
         """
         将十六进制字符串转换为 .7z 文件并自动解压
-        :param hex_data: 十六进制字符串（可以带空格或换行）
+        :param hex_data:   十六进制字符串（可以带空格或换行）
         :param output_dir: 解压目录
-        :param filename: 生成的 7z 文件名
+        :param filename:   生成的 7z 文件名
         """
-        # 清理十六进制字符串
-        cleaned_hex = ''.join(hex_data.split())
+        # === 1. 参数校验 ===
+        if not hex_data:
+            logger.error("[ERROR] hex_to_7z() 传入的 hex_data 为空，无法生成 7z 文件")
+            return None
+
+        if not isinstance(hex_data, str):
+            logger.error("[ERROR] hex_to_7z() 参数类型错误：期望 str，实际为 %s", type(hex_data).__name__)
+            return None
+
+        try:
+            cleaned_hex = ''.join(hex_data.split())
+        except Exception as e:
+            logger.exception("[ERROR] 无法解析 hex 数据为二进制：%s", e)
+            return None
 
         # 转为二进制
         odd_config_data = binascii.unhexlify(cleaned_hex)
@@ -320,10 +345,10 @@ class APIClient:
         }
         file_md5 = self.compute_md5(params ,odd_config_data)
         if file_md5.lower() != expected_md5.lower():
-            print(f"❌ MD5 校验失败: 计算值={file_md5}, 期望值={expected_md5}")
-            print("MD5 校验不通过，文件可能损坏或被篡改。")
+            logger.error(f"❌ MD5 校验失败: 计算值={file_md5}, 期望值={expected_md5}")
+            logger.error("MD5 校验不通过，文件可能损坏或被篡改。")
             return compressed_file_path
-        print("✅ MD5 校验通过。")
+        logger.info("✅ MD5 校验通过。")
 
         # 创建解压目录
         os.makedirs(output_dir, exist_ok=True)
@@ -332,7 +357,7 @@ class APIClient:
         with open(tmp_path, 'wb') as f:
             f.write(odd_config_data)
         os.replace(tmp_path, compressed_file_path)  # 原子替换
-        print(f"✅ 已生成压缩文件: {compressed_file_path}")
+        logger.info(f"✅ 已生成压缩文件: {compressed_file_path}")
 
         return compressed_file_path
 
@@ -343,7 +368,7 @@ class APIClient:
         for k, v in d:
             list_d.append(k + str(v))
         params_sorted = ''.join([str(i) for i in list_d])
-        # print('sorted= ' + params_sorted)
+        logger.info('params_sorted=%s', params_sorted)
         sign_body = params_sorted.encode(encoding='UTF-8') + binary_data
         m = hashlib.md5()
         m.update(sign_body)
@@ -368,19 +393,18 @@ class APIClient:
     def request_time_invalid(self):
         return self._request_time_invalid
 
-
+'''
 if __name__ == '__main__':
     logging.basicConfig(level=logging.DEBUG)
-
     parser = argparse.ArgumentParser()
     parser.add_argument('--filepath',         default=MAP_CONFIG_FILE_ROOT_PATH, help='File to upload or download save path')
     parser.add_argument('--vin',              default='ROXTEST0123456786',       help='Vehicle Identification Number')
     parser.add_argument('--sn',               default='111111',                  help='Serial Number')
-    parser.add_argument('--hardware_version', default='4162',                    help='Hardware version to get env.')
+    parser.add_argument('--env',              default='qa',                      help='Serial Number')
     parser.add_argument(
         '--key', default='', help='AES128-CBC key. By default, will get from system.'
     )
-    parser.add_argument('--debug-mode', action='store_true', default=True)
+    parser.add_argument('--debug-mode', action='store_true', default=False)
     parser.add_argument(
         '--config-type', default=3, help='The config type of the config file to be downloaded.'
     )
@@ -396,9 +420,11 @@ if __name__ == '__main__':
         vin=args.vin,
         sn=args.sn,
         key=bytes.fromhex(args.key),
+        env=args.env,
         debug_mode=args.debug_mode,
     )
     if args.download:
         client.download(args.config_type, args.config_version, args.filepath, extra_params={})
     else:
         client.upload(pathlib.Path(args.filepath), extra_params={})
+'''

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 project(MapConfigDownloader CXX)
 
+set(CMAKE_BUILD_TYPE Debug)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -36,6 +37,43 @@ if(TARGET_ARCH STREQUAL "arm64")
     link_directories(${SYSROOT_HOBOT_SDK_LIBRARY} ${SYSROOT_MINIEYE_SDK_LIBRARY} ${MINIEYE_SDK_LIBRARY})
 endif()
 
+
+# --------------------------------------------
+# 1. 生成 IDL 文件对应的代码
+# --------------------------------------------
+#set(IDL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/idl/MapConfig.idl)
+#set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+#set(NDDSHOME $ENV{NDDSHOME})
+
+# 添加头文件搜索路径
+#include_directories(
+#    ${NDDSHOME}/include/
+#    ${NDDSHOME}/include/ndds
+#    ${NDDSHOME}/include//ndds/hpp
+#    ${NDDSHOME}/include/ndds/core
+#    ${NDDSHOME}/include/ndds/core/ddsc
+#    ${NDDSHOME}/include/ndds/core/ddscxx
+#)
+
+# 调用 rtiddsgen 工具生成 C++11 接口
+#add_custom_command(
+#    OUTPUT ${GENERATED_DIR}/MapConfig.cxx ${GENERATED_DIR}/MapConfig.hpp
+#    COMMAND ${NDDSHOME}/bin/rtiddsgen
+#        -language C++11
+#        -namespace
+#        -d ${GENERATED_DIR}
+#        ${IDL_FILE}
+#    DEPENDS ${IDL_FILE}
+#    COMMENT "Running rtiddsgen on ${IDL_FILE}"
+#)
+
+# --------------------------------------------
+# 2. 包含生成的代码目录
+# --------------------------------------------
+#include_directories(${GENERATED_DIR})
+
+
+
 # -----------------------------
 # 查找 Python
 # -----------------------------
@@ -67,8 +105,26 @@ message(STATUS "Pybind11 include: ${PYBIND11_INCLUDE_DIR}")
 # 动态库
 # -----------------------------
 include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
-add_library(map_config_downloader SHARED map_config_file_downloader.cc)
-target_link_libraries(map_config_downloader PUBLIC ${PYTHON_LIBRARY} pthread  minieye_sysinfo nnmsg)
+add_library(map_config_downloader 
+	SHARED 
+	map_config_file_downloader.cc 
+	#${GENERATED_DIR}/MapConfig.cxx
+	#${GENERATED_DIR}/MapConfigTypeSupport.cxx
+	#${GENERATED_DIR}/MapConfigPlugin.cxx
+)
+target_link_libraries(map_config_downloader
+    PRIVATE
+	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscpp2.so
+	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsc.so
+	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscore.so
+	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsmetp.so
+	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddstransporttcp.so
+	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/librtimonitoring.so
+    pthread
+    minieye_sysinfo
+    nnmsg
+    ${PYTHON_LIBRARY}
+)
 target_compile_options(map_config_downloader PRIVATE -Wno-attributes)
 
 # 设置 RPATH
@@ -92,20 +148,20 @@ endif()
 # 安装部分
 # -----------------------------
 # 头文件安装
-install(FILES map_config_file_downloader.h DESTINATION include)
+#install(FILES map_config_file_downloader.h DESTINATION include)
 
 # pybind11 头文件安装
-install(DIRECTORY ${PYBIND11_INCLUDE_DIR}/
-        DESTINATION include/pybind11)
+#install(DIRECTORY ${PYBIND11_INCLUDE_DIR}/
+#        DESTINATION include/pybind11)
 
 # 动态库安装
-install(TARGETS map_config_downloader
-        LIBRARY DESTINATION lib
-        PUBLIC_HEADER DESTINATION include)
+#install(TARGETS map_config_downloader
+#        LIBRARY DESTINATION lib
+#        PUBLIC_HEADER DESTINATION include)
 
 # 示例程序安装
-install(TARGETS test_downloader
-        RUNTIME DESTINATION bin)
+#install(TARGETS test_downloader
+#        RUNTIME DESTINATION bin)
 
 # 可选：安装 SDK 内部依赖库（ARM64）
 #if(TARGET_ARCH STREQUAL "arm64")

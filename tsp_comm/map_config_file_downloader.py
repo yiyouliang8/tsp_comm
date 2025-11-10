@@ -24,7 +24,8 @@ if not logger.hasHandlers():
 logger.propagate = False
 
 
-MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config'
+MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config/'
+MAP_ODD_BLACK_LIST_FILE_NAME = 'blacklist.config'
 MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT = {
 #    0: 'city_white_list',
 #    1: 'map_config_file',
@@ -39,11 +40,11 @@ DOWNLOAD_ERROR_TIME_INTERVAL = 300
 
 class MapConfigFileDownloader:
     def __init__(self, vin: str, sn: str, com_key: str, env: str = 'qa') -> None:
-        self._vin = vin
-        self._sn = sn
-        self._com_key = com_key
-        self._env = env
-        self._client = APIClient(
+        self._vin     = vin.strip()
+        self._sn      = sn.strip()
+        self._com_key = com_key.strip()
+        self._env     = env.strip()
+        self._client  = APIClient(
             vin=self._vin,
             sn =self._sn,
             env=self._env,
@@ -198,6 +199,9 @@ class MapConfigFileDownloader:
                 if not file_list:
                     logger.error("[ERROR] 压缩包 %s 内未发现任何文件", downloaded_file_name)
                     return {"version": -1, "files": []}
+                elif len(file_list) > 1:
+                    logger.error("[ERROR] 压缩包 %s 内文件数大于1，压缩包每次只能有一个文件", downloaded_file_name)
+                    return {"version": -1, "files": []}
                 logger.info(f"[INFO] 压缩包内文件: {file_list}")
                 
                 # 优先级顺序（7zz 是新版本7zip的官方命令）
@@ -229,16 +233,30 @@ class MapConfigFileDownloader:
                 
                 # 验证解压结果
                 extracted_files = []
+                odd_blacklist_file_path = os.path.join(MAP_CONFIG_FILE_ROOT_PATH, MAP_ODD_BLACK_LIST_FILE_NAME)
                 for f in file_list:
                     abs_path = os.path.join(MAP_CONFIG_FILE_ROOT_PATH, f)
                     if os.path.exists(abs_path):
-                        extracted_files.append(abs_path)
+                        os.replace(abs_path, odd_blacklist_file_path)
+                        extracted_files.append(odd_blacklist_file_path)
                     else:
                         logger.error("%s not exsits after extracting 7z files",abs_path)
  
                 # Update the config version.
                 self._update_config_version(config_type=config_type, version=new_config_version)
                 return {"version": new_config_version, "files": extracted_files}
+            else:
+                return {"version": -1, "files": []}
+
+    def try_download_once(self):
+        now = datetime.datetime.now()
+        if self._should_try_download_config_files(now.timestamp()):
+            try:
+                return self._download_config_files(now.timestamp())
+            except Exception as e:
+                logger.error('Failed to download config files, error: %s', e)
+                return None
+        return None
 
     def start(self) -> None:
         while True:
@@ -250,7 +268,7 @@ class MapConfigFileDownloader:
                     logger.error('Failed to download config files, error: %s', e)
             time.sleep(100)
 
-
+'''
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -269,3 +287,4 @@ if __name__ == '__main__':
     downfiles = map_config_downloader._download_config_files(now.timestamp())
     logger.info("downfiles=%s", downfiles)
     #map_config_downloader.start()
+'''
