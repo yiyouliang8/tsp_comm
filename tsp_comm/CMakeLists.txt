@@ -101,25 +101,58 @@ if(NOT PYBIND11_INCLUDE_DIR)
 endif()
 message(STATUS "Pybind11 include: ${PYBIND11_INCLUDE_DIR}")
 
+
+set(HOST_PYTHON /opt/python3.11-x86_64/bin/python3.11)
+# -----------------------------
+# Nuitka 生成的 Python .so
+# -----------------------------
+set(NUITKA_OUTPUT_DIR ${CMAKE_BINARY_DIR}/nuitka_so)
+file(MAKE_DIRECTORY ${NUITKA_OUTPUT_DIR})
+
+
+# 定义生成的 .so 名称
+set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so)
+
+# 自定义命令：先用 Nuitka 生成 .so
+# 需要安装
+# /opt/python3.11-x86_64/bin/python3.11 -m pip install --user nuitka
+# /opt/python3.11-x86_64/bin/python3.11 -m pip install --user  requests
+add_custom_command(
+    OUTPUT ${MAP_DOWNLOADER_SO}
+    COMMAND
+            ${HOST_PYTHON} -m nuitka
+            --module
+            --output-dir=${NUITKA_OUTPUT_DIR}
+            --include-module=tsp_api_client
+            --include-package=requests
+            ${CMAKE_SOURCE_DIR}/map_config_file_downloader.py
+    DEPENDS
+        ${CMAKE_SOURCE_DIR}/map_config_file_downloader.py
+        ${CMAKE_SOURCE_DIR}/tsp_api_client.py
+    COMMENT "Generating Python shared object with Nuitka..."
+)
+add_custom_target(generate_nuitka_so ALL DEPENDS ${MAP_DOWNLOADER_SO})
+
 # -----------------------------
 # 动态库
 # -----------------------------
 include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
 add_library(map_config_downloader 
-	SHARED 
-	map_config_file_downloader.cc 
-	#${GENERATED_DIR}/MapConfig.cxx
-	#${GENERATED_DIR}/MapConfigTypeSupport.cxx
-	#${GENERATED_DIR}/MapConfigPlugin.cxx
+    SHARED 
+    map_config_file_downloader.cc 
+    #${GENERATED_DIR}/MapConfig.cxx
+    #${GENERATED_DIR}/MapConfigTypeSupport.cxx
+    #${GENERATED_DIR}/MapConfigPlugin.cxx
 )
+add_dependencies(map_config_downloader generate_nuitka_so)
 target_link_libraries(map_config_downloader
     PRIVATE
-	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscpp2.so
-	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsc.so
-	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscore.so
-	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsmetp.so
-	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddstransporttcp.so
-	#${NDDSHOME}/lib/armv8Linux4gcc7.3.0/librtimonitoring.so
+    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscpp2.so
+    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsc.so
+    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscore.so
+    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsmetp.so
+    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddstransporttcp.so
+    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/librtimonitoring.so
     pthread
     minieye_sysinfo
     nnmsg
@@ -136,12 +169,23 @@ set_target_properties(map_config_downloader PROPERTIES
 # -----------------------------
 # 测试程序
 # -----------------------------
-add_executable(test_downloader test_downloader.cc)
-target_link_libraries(test_downloader PRIVATE map_config_downloader ${PYTHON_LIBRARY})
+add_executable(odd_blacklist_downloader 
+    odd_blacklist_downloader.cc
+    #map_config_file_downloader.cc
+)
+#add_dependencies(odd_blacklist_downloader generate_nuitka_so)
+target_link_libraries(odd_blacklist_downloader 
+    PRIVATE 
+    pthread
+    minieye_sysinfo
+    nnmsg
+    map_config_downloader
+    ${PYTHON_LIBRARY}
+)
 
 if(TARGET_ARCH STREQUAL "arm64")
-    target_compile_options(test_downloader PRIVATE -fPIE)
-    set_target_properties(test_downloader PROPERTIES LINK_FLAGS "-pie")
+    target_compile_options(odd_blacklist_downloader PRIVATE -fPIE)
+    set_target_properties(odd_blacklist_downloader PROPERTIES LINK_FLAGS "-pie")
 endif()
 
 # -----------------------------

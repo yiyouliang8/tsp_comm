@@ -13,10 +13,7 @@ namespace py = pybind11;
 
 static bool keep_running = true;
 // 捕获 Ctrl+C / kill 信号，安全退出循环
-void signal_handler(int signal) {
-    std::cout << "\n[C++] Caught signal " << signal << ", exiting..." << std::endl;
-    keep_running = false;
-}
+void signal_handler(int signal);
 
 
 /**
@@ -26,7 +23,7 @@ void signal_handler(int signal) {
 class __attribute__((visibility("default"))) MapConfigFileDownloaderWrapper {
 public:
     enum class Env {
-		P =1,
+        P =1,
         PP=2,
         QA=3
     };
@@ -45,7 +42,9 @@ public:
     // 显式清理 Python 资源（由调用方在出错或退出前调用）
     void cleanup() noexcept;
     int Init();
-
+    bool InitSuccess(){
+        return bInitSuccess_;
+    }
     /**
      * @brief 调用 Python 端 _download_config_files()
      * @param ts 时间戳
@@ -61,39 +60,35 @@ public:
 private:
     pybind11::object py_downloader_class_  = py::none();
     pybind11::object downloader_instance_  = py::none();
-	std::string      vin_;
-	std::string      sn_;
-	std::string      env_;
-	std::string      com_key_{128, '\0'};
-	bool             bInitSuccess_{false};
-	std::shared_ptr<minieye::dolink::ISysInfoInterface> mInterface=nullptr;
+    std::string      vin_;
+    std::string      sn_;
+    std::string      env_;
+    std::string      com_key_{128, '\0'};
+    bool             bInitSuccess_{false};
+    std::shared_ptr<minieye::dolink::ISysInfoInterface> mInterface=nullptr;
     std::string VectorCharToString(const std::vector<char>& buf) {
         return std::string(buf.data(), strnlen(buf.data(), buf.size()));
     }
-	std::string vectorToASCIIString(const std::vector<char>& data) {
-		std::string result;
-		for (char c : data) {
-			if (std::isprint(static_cast<unsigned char>(c))) { // 只保留可打印字符
-				result += c;
-			}
-		}
-		return result;
-	}
+    std::string vectorToASCIIString(const std::vector<char>& data) {
+        std::string result;
+        for (char c : data) {
+            if (std::isprint(static_cast<unsigned char>(c))) { // 只保留可打印字符
+                result += c;
+            }
+        }
+        return result;
+    }
 
-	std::string vectorToHexString(const std::vector<char>& data) {
-		std::ostringstream oss;
-		oss << std::hex << std::setfill('0');
+    std::string vectorToHexString(const std::vector<char>& data) {
+        std::ostringstream oss;
+        oss << std::hex << std::setfill('0');
 
-		for (auto byte : data) {
-			// 转换为 unsigned，避免 char 被解释为字符
-			oss << std::setw(2) << static_cast<int>(static_cast<unsigned char>(byte));
-		}
+        for (auto byte : data) {
+            // 转换为 unsigned，避免 char 被解释为字符
+            oss << std::setw(2) << static_cast<int>(static_cast<unsigned char>(byte));
+        }
 
-		return oss.str();
-	}
-	
-	bool InitSuccess(){
-		return bInitSuccess_;
-	}
-	void run_loop(int interval_seconds = 100) ;
+        return oss.str();
+    }
+    void run_loop(int interval_seconds = 100) ;
 };
