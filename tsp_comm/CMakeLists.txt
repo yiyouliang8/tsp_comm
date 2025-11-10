@@ -205,6 +205,7 @@ set_target_properties(map_config_downloader PROPERTIES
 # -----------------------------
 add_executable(odd_blacklist_downloader 
     odd_blacklist_downloader.cc
+    logging.h
     #map_config_file_downloader.cc
 )
 #add_dependencies(odd_blacklist_downloader generate_nuitka_so)
@@ -213,6 +214,7 @@ target_link_libraries(odd_blacklist_downloader
     pthread
     minieye_sysinfo
     nnmsg
+    glog
     map_config_downloader
     ${PYTHON_LIBRARY}
 )
