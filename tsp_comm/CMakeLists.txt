@@ -112,26 +112,58 @@ file(MAKE_DIRECTORY ${NUITKA_OUTPUT_DIR})
 
 # 定义生成的 .so 名称
 set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so)
+set(MAP_DOWNLOADER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-aarch64-linux-gnu.so)
+
 
 # 自定义命令：先用 Nuitka 生成 .so
 # 需要安装
 # /opt/python3.11-x86_64/bin/python3.11 -m pip install --user nuitka
 # /opt/python3.11-x86_64/bin/python3.11 -m pip install --user  requests
+
+# 定义生成的 .so 名称
+set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so)
+set(MAP_DOWNLOADER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-aarch64-linux-gnu.so)
+
+# 定义一个单线程的 JOB POOL
+set_property(GLOBAL PROPERTY JOB_POOLS nuitka_pool=1)
 add_custom_command(
     OUTPUT ${MAP_DOWNLOADER_SO}
-    COMMAND
-            ${HOST_PYTHON} -m nuitka
+    COMMAND ${HOST_PYTHON} -m nuitka
             --module
             --output-dir=${NUITKA_OUTPUT_DIR}
             --include-module=tsp_api_client
             --include-package=requests
+            --include-package=urllib3
+            --include-package=certifi
+            --include-package=idna
+            --include-package=charset_normalizer
+            --include-package=json
+            --include-package=http
+            --include-package=http.client
+            --include-package=ssl
+            --include-package=encodings
+            --include-package=email
+            --include-package=email.mime
+            --include-package=socket
+            --follow-import-to=tsp_api_client
+            --nofollow-import-to=numpy
             ${CMAKE_SOURCE_DIR}/map_config_file_downloader.py
     DEPENDS
         ${CMAKE_SOURCE_DIR}/map_config_file_downloader.py
         ${CMAKE_SOURCE_DIR}/tsp_api_client.py
+    JOB_POOL nuitka_pool
     COMMENT "Generating Python shared object with Nuitka..."
 )
-add_custom_target(generate_nuitka_so ALL DEPENDS ${MAP_DOWNLOADER_SO})
+add_custom_target(generate_nuitka_so ALL
+    DEPENDS ${MAP_DOWNLOADER_SO}
+)
+
+# 使用 shell 命令直接改名
+add_custom_target(rename_nuitka_so ALL
+    COMMAND /bin/bash -c "mv ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
+    COMMENT "Renaming Nuitka .so to ARM64 naming"
+    DEPENDS generate_nuitka_so
+)
 
 # -----------------------------
 # 动态库
@@ -144,7 +176,7 @@ add_library(map_config_downloader
     #${GENERATED_DIR}/MapConfigTypeSupport.cxx
     #${GENERATED_DIR}/MapConfigPlugin.cxx
 )
-add_dependencies(map_config_downloader generate_nuitka_so)
+add_dependencies(map_config_downloader rename_nuitka_so)
 target_link_libraries(map_config_downloader
     PRIVATE
     #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscpp2.so
