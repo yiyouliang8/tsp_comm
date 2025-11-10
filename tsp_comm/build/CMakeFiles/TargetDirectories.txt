@@ -1,4 +1,0 @@
-/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build/CMakeFiles/rebuild_cache.dir
-/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build/CMakeFiles/edit_cache.dir
-/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build/CMakeFiles/test_downloader.dir
-/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build/CMakeFiles/map_config_downloader.dir

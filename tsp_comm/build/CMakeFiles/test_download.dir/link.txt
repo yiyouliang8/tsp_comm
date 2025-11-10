@@ -1,1 +1,0 @@
-/usr/bin/c++    -fno-pie -no-pie CMakeFiles/test_download.dir/test_downloader.cc.o  -o test_download  -Wl,-rpath,/disk/yyl/yyl_work/MCE-ASW/tsp_comm/build libmap_config_downloader.so /usr/lib/x86_64-linux-gnu/libpython3.8.so 

@@ -1,7 +1,0 @@
-// MapConfig.idl
-module MapConfigModule {
-    struct MapConfigMsg {
-        long version;
-        sequence<string> files;
-    };
-};
