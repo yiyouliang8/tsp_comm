@@ -240,8 +240,8 @@ file(MAKE_DIRECTORY ${GENERATED_DIR})
 set(IDL_GENERATED_SRC
     ${GENERATED_DIR}/log_upload.cxx
     ${GENERATED_DIR}/log_upload.hpp
-    ${GENERATED_DIR}/log_uploadPlugin.cxx
-    ${GENERATED_DIR}/log_uploadPlugin.hpp
+    #${GENERATED_DIR}/log_uploadPlugin.cxx
+    #${GENERATED_DIR}/log_uploadPlugin.hpp
 )
 
 # 调用 rtiddsgen 生成 C++11 接口
@@ -251,6 +251,7 @@ add_custom_command(
         -language C++11
         #-example armv8Linux4gcc7.3.0
         -d ${GENERATED_DIR}
+        #-plugin
         ${IDL_FILE}
     DEPENDS ${IDL_FILE}
     COMMENT "Running rtiddsgen on ${IDL_FILE}"
@@ -261,7 +262,6 @@ add_custom_target(generate_dds_code ALL
     DEPENDS ${IDL_GENERATED_SRC}
 )
 
-# 包含生成的代码目录
 include_directories(${GENERATED_DIR} ${NDDSHOME}/include ${NDDSHOME}/include/ndds ${NDDSHOME}/include/ndds/core)
 
 
