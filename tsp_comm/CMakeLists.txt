@@ -232,6 +232,7 @@ if(NOT NDDSHOME)
     message(FATAL_ERROR "Please set NDDSHOME environment variable")
 endif()
 
+set(DDS_LIB_DIR ${NDDSHOME}/lib/armv8Linux4gcc7.3.0)
 set(IDL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/idl/log_upload.idl)
 set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
@@ -262,7 +263,20 @@ add_custom_target(generate_dds_code ALL
     DEPENDS ${IDL_GENERATED_SRC}
 )
 
-include_directories(${GENERATED_DIR} ${NDDSHOME}/include ${NDDSHOME}/include/ndds ${NDDSHOME}/include/ndds/core)
+# 必须定义宏，否则 osapi_socket.h 会报 "Need to port"
+add_definitions(-DNDDS_ARCH_aarch64Linux64 -DNDDS_OS_LINUX)
+
+# Include
+include_directories(
+    ${NDDSHOME}/include
+    ${NDDSHOME}/include/ndds
+    ${NDDSHOME}/include/ndds/core
+    ${NDDSHOME}/include/rti
+    ${GENERATED_DIR}  # 你的 IDL 生成代码目录
+)
+
+# Link
+link_directories(${DDS_LIB_DIR})
 
 
 # -----------------------------
@@ -278,9 +292,12 @@ add_dependencies(log_uploader
 
 target_link_libraries(log_uploader
     PRIVATE
-    ${NDDSHOME}/lib/${CMAKE_SYSTEM_PROCESSOR}/libnddscpp2.so
-    ${NDDSHOME}/lib/${CMAKE_SYSTEM_PROCESSOR}/libnddsc.so
-    ${NDDSHOME}/lib/${CMAKE_SYSTEM_PROCESSOR}/libnddscore.so
+    ${DDS_LIB_DIR}/libnddscpp2.so
+    ${DDS_LIB_DIR}/libnddsc.so
+    ${DDS_LIB_DIR}/libnddscore.so
+    ${DDS_LIB_DIR}/libnddsmetp.so
+    ${DDS_LIB_DIR}/libnddstransporttcp.so
+    ${DDS_LIB_DIR}/librtimonitoring.so
     pthread
     glog
 )
