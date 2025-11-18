@@ -3,7 +3,6 @@
 #include <pybind11/embed.h>
 #include "logging.h"
 #include "map_config_file_downloader.h"
-
 namespace py = pybind11;
 
 volatile bool gKeep_running = true;
@@ -15,7 +14,7 @@ void signal_handler_main(int sig) {
 int main(int argc, char* argv[]) {
     py::scoped_interpreter guard{};  // Python 初始化
     // --- Step 1: 初始化 Glog ---
-    const std::string app_name = argv[0];
+    const std::string app_name = "odd_blacklist_downloader";
     const std::string log_dir = "/log/qcraft";
     FLAGS_logtostderr     = false;
     FLAGS_alsologtostderr = false;

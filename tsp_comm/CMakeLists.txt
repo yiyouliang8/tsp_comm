@@ -5,7 +5,7 @@ set(CMAKE_BUILD_TYPE Debug)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_VERBOSE_MAKEFILE ON)
 
 # 默认目标架构为 x64
@@ -39,41 +39,6 @@ if(TARGET_ARCH STREQUAL "arm64")
     include_directories(${SYSROOT_HOBOT_SDK_INCLUDE_DIR} ${SYSROOT_MINIEYE_SDK_INCLUDE_DIR} ${MINIEYE_SDK_INCLUDE_DIR})
     link_directories(${SYSROOT_HOBOT_SDK_LIBRARY} ${SYSROOT_MINIEYE_SDK_LIBRARY} ${MINIEYE_SDK_LIBRARY})
 endif()
-
-
-# --------------------------------------------
-# 1. 生成 IDL 文件对应的代码
-# --------------------------------------------
-#set(IDL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/idl/MapConfig.idl)
-#set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
-#set(NDDSHOME $ENV{NDDSHOME})
-
-# 添加头文件搜索路径
-#include_directories(
-#    ${NDDSHOME}/include/
-#    ${NDDSHOME}/include/ndds
-#    ${NDDSHOME}/include//ndds/hpp
-#    ${NDDSHOME}/include/ndds/core
-#    ${NDDSHOME}/include/ndds/core/ddsc
-#    ${NDDSHOME}/include/ndds/core/ddscxx
-#)
-
-# 调用 rtiddsgen 工具生成 C++11 接口
-#add_custom_command(
-#    OUTPUT ${GENERATED_DIR}/MapConfig.cxx ${GENERATED_DIR}/MapConfig.hpp
-#    COMMAND ${NDDSHOME}/bin/rtiddsgen
-#        -language C++11
-#        -namespace
-#        -d ${GENERATED_DIR}
-#        ${IDL_FILE}
-#    DEPENDS ${IDL_FILE}
-#    COMMENT "Running rtiddsgen on ${IDL_FILE}"
-#)
-
-# --------------------------------------------
-# 2. 包含生成的代码目录
-# --------------------------------------------
-#include_directories(${GENERATED_DIR})
 
 
 
@@ -181,12 +146,6 @@ add_library(map_config_downloader
 add_dependencies(map_config_downloader rename_nuitka_so)
 target_link_libraries(map_config_downloader
     PRIVATE
-    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscpp2.so
-    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsc.so
-    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddscore.so
-    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddsmetp.so
-    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/libnddstransporttcp.so
-    #${NDDSHOME}/lib/armv8Linux4gcc7.3.0/librtimonitoring.so
     pthread
     minieye_sysinfo
     nnmsg
@@ -240,30 +199,55 @@ if(NOT NDDSHOME)
     message(FATAL_ERROR "Please set NDDSHOME environment variable")
 endif()
 
+
+
+#list(APPEND CMAKE_MODULE_PATH "${NDDSHOME}/resource/cmake")
+#find_package(RTIConnextDDS REQUIRED COMPONENTS core)
+
+
 set(DDS_LIB_DIR ${NDDSHOME}/lib/armv8Linux4gcc7.3.0)
 set(IDL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/idl/log_upload.idl)
 set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${GENERATED_DIR})
 
+
+
 # 自定义 target，调用 rtiddsgen 生成代码
-add_custom_target(generate_dds_code ALL
-    COMMAND ${NDDSHOME}/bin/rtiddsgen
-            -language C++11
-            #-replace
-            #-example armv8Linux4gcc7.3.0
-            -d ${GENERATED_DIR}
-            ${IDL_FILE}
+#add_custom_target(generate_dds_code ALL
+#    COMMAND ${NDDSHOME}/bin/rtiddsgen
+#            -language C++11
+#            -replace
+#            -d ${GENERATED_DIR}
+#            #-unboundedSupport
+#            #-namespace
+#            ${IDL_FILE}
+#    DEPENDS ${IDL_FILE}
+#    COMMENT "Running rtiddsgen on ${IDL_FILE}"
+#)
+
+#file(GLOB IDL_GENERATED_SRC
+#    "${GENERATED_DIR}/*.cxx"
+#    "${GENERATED_DIR}/*.hpp"
+#)
+#
+## 打印内容
+#message(STATUS "IDL_GENERATED_SRC contains: ${IDL_GENERATED_SRC}")
+
+set(GENERATED_SRC 
+"${GENERATED_DIR}/log_upload.cxx"
+"${GENERATED_DIR}/log_upload.hpp"
+"${GENERATED_DIR}/log_uploadPlugin.hpp"
+"${GENERATED_DIR}/log_uploadPlugin.cxx"
+)
+
+add_custom_command(
+    OUTPUT ${GENERATED_SRC}
+    COMMAND rtiddsgen -language C++11 -replace -d ${GENERATED_DIR} ${IDL_FILE}
     DEPENDS ${IDL_FILE}
-    COMMENT "Running rtiddsgen on ${IDL_FILE}"
-)
-
-file(GLOB IDL_GENERATED_SRC
-    "${GENERATED_DIR}/*.cxx"
-    "${GENERATED_DIR}/*.h"
 )
 
 
-
+add_library(dds_generated OBJECT ${GENERATED_SRC})
 
 
 # 必须定义宏，否则 osapi_socket.h 会报 "Need to port"
@@ -272,19 +256,19 @@ add_compile_definitions(
     RTI_UNIX
     RTI_LINUX
     RTI_64BIT
+    RTI_CPP2_API
+    RTI_GCC4
 )
 
 
 # Include
 include_directories(
-    ${NDDSHOME}/include/ndds/hpp
-    ${NDDSHOME}/include/ndds
     ${NDDSHOME}/include
-    ${NDDSHOME}/include/ndds/core
-    ${NDDSHOME}/include/rti
-    ${NDDSHOME}/include/dds
+    ${NDDSHOME}/include/ndds
+    ${NDDSHOME}/include/ndds/hpp
     ${GENERATED_DIR}  # 你的 IDL 生成代码目录
 )
+
 
 # Link
 link_directories(${DDS_LIB_DIR})
@@ -298,16 +282,16 @@ add_executable(log_uploader
     ${IDL_GENERATED_SRC}
 )
 add_dependencies(log_uploader
-    generate_dds_code
+    dds_generated
 )
-target_compile_options(log_uploader PRIVATE ${RTI_TARGET_COMPILE_OPTS})
-target_compile_definitions(log_uploader PRIVATE ${RTI_COMPILE_DEFINES})
+
+
 target_link_libraries(log_uploader
     PRIVATE
+     $<TARGET_OBJECTS:dds_generated>
     ${DDS_LIB_DIR}/libnddscpp2.so
     ${DDS_LIB_DIR}/libnddsc.so
     ${DDS_LIB_DIR}/libnddscore.so
-    ${DDS_LIB_DIR}/libnddsc.so
     ${DDS_LIB_DIR}/libnddsmetp.so
     ${DDS_LIB_DIR}/libnddstransporttcp.so
     ${DDS_LIB_DIR}/librtimonitoring.so
@@ -317,7 +301,7 @@ target_link_libraries(log_uploader
 
 
 
-target_compile_options(log_uploader PRIVATE -Wno-attributes)
+target_compile_options(log_uploader PRIVATE -Wno-attributes -fpermissive )
 if(TARGET_ARCH STREQUAL "arm64")
     target_compile_options(log_uploader PRIVATE -fPIE)
     set_target_properties(log_uploader PROPERTIES LINK_FLAGS "-pie")
