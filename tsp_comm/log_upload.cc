@@ -1,14 +1,28 @@
 /*  rti dds 库目录  
     export LD_LIBRARY_PATH=$LD_LIBRARY_PATH：/app/qcraft/external/rtidds_j6_rox
 */
-#include "ndds/ndds_cpp.h"
-#include "dds/core/QosProvider.hpp"
+
+/*这是C的api接口千万不要和modern C++接口一起混用
+https://community.rti.com/kb/how-do-i-use-traditional-c-and-modern-c-apis-same-application
+*/
+//#include "ndds/ndds_cpp.h"
+#include <dds/dds.hpp>
+//#include "dds/core/QosProvider.hpp"
 #include "dds/core/ddscore.hpp"
-#include "idl/log_upload.hpp"
+#include <dds/sub/DataReader.hpp>
+#include <dds/sub/find.hpp>
+#include <dds/pub/DataWriter.hpp>
+#include <dds/pub/find.hpp>
+#include "log_upload.hpp"
 #include <functional>
 #include <memory>
 #include <exception>
 #include <glog/logging.h>
+#include <mutex>
+#include <condition_variable>
+#include <atomic>
+#include <optional>
+#include <csignal>
 
 /*
 file:///C:/Users/youliang.yi/Desktop/yyl/RTI_Conext_DDS/rti/rti_connext_dds-6.1.2/doc/manuals/connext_dds_professional/code_generator/users_manual/index.htm#code_generator/users_manual/CommandLineArgs.htm#-example3
@@ -20,7 +34,10 @@ rtiddsgen -language c++11 -example armv8Linux4gcc7.3.0  idl/log_upload.idl
 */
 
 template <typename T, typename CALLBACK_FN>
-class ReaderListener : public dds::sub::NoOpDataReaderListener<T> {
+class ReaderListener 
+    : public dds::sub::NoOpDataReaderListener<T>,
+      public std::enable_shared_from_this<ReaderListener<T, CALLBACK_FN>> // 修复 shared_from_this
+{
 public:
     explicit ReaderListener(CALLBACK_FN cb, bool thread_safe = false)
         : callback_(std::move(cb)), use_lock_(thread_safe) 
@@ -49,10 +66,9 @@ protected:
 
                 if (async_executor_) {
                     // 异步回调版本
-                    auto self = shared_from_this();
+                    auto self = this->shared_from_this();
                     async_executor_([self, data = sample.data()] {
                         self->SafeCallback(data);
-                    });
                     });
                 } else {
                     // 直接调用（可选加锁）
@@ -60,7 +76,7 @@ protected:
                 }
             }
 
-            PrintReaderStatusIfNeeded(reader);
+            //PrintReaderStatusIfNeeded(reader);
 
         } catch (const std::exception& e) {
             LOG(ERROR) << "[DDS ERROR] Exception in on_data_available: " << e.what();
@@ -155,11 +171,11 @@ private:
 
         LOG(INFO) << "[DDS Status] topic=" << reader.topic_description().name()
                   << " cache: {"
-                  << "received=" << cache_status.received_sample_count()
-                  << ", dropped=" << cache_status.dropped_sample_count()
+                  << "received=" << cache_status.sample_count()
+                  << ", dropped=" << cache_status.ownership_dropped_sample_count()
                   << "}, protocol: {"
                   << "received=" << protocol_status.received_sample_count()
-                  << ", out_of_order=" << protocol_status.out_of_order_reception_count()
+                  << ", out_of_order=" << protocol_status.out_of_range_rejected_sample_count()
                   << "}";
 
         last_status_log_time_ = now;
@@ -193,10 +209,12 @@ private:
     static const char* SampleRejectedReasonToStr(const dds::core::status::SampleRejectedState& s)
     {
         using R = dds::core::status::SampleRejectedState;
-        if (s == R::not_alive_instance()) return "NOT_ALIVE_INSTANCE";
-        if (s == R::samples_limit()) return "SAMPLES_LIMIT";
-        if (s == R::instances_limit()) return "INSTANCES_LIMIT";
-        if (s == R::samples_per_instance_limit()) return "SAMPLES_PER_INSTANCE_LIMIT";
+        if (s == R::rejected_by_samples_limit ()) return "rejected_by_samples_limit";
+        if (s == R::rejected_by_instances_limit ()) return "rejected_by_instances_limit";
+        if (s == R::rejected_by_samples_per_instance_limit ())return "rejected_by_samples_per_instance_limit";
+        if (s == R::rejected_by_samples_per_remote_writer_limit ()) return "rejected_by_samples_per_remote_writer_limit";
+        if (s == R::rejected_by_remote_writers_per_virtual_queue_limit ()) return "rejected_by_remote_writers_per_virtual_queue_limit";
+        if (s == R::rejected_by_decode_failure ()) return "rejected_by_decode_failure";
         return "UNKNOWN";
     }
 };
@@ -204,7 +222,7 @@ private:
 
 class DDSSubscriberManager {
 public:
-    DDSSubscriberManager(const std::string& config_file,
+    DDSSubscriberManager(const dds::core::StringSeq& config_file,
                          const std::string& participant_name)
         : config_file_(config_file),
           participant_name_(participant_name) {}
@@ -222,35 +240,44 @@ public:
         log_upload_callback_ = std::move(cb);
     }
 
+    // -----------------------
+    // 初始化 DDS
+    // -----------------------
     int init() {
         try {
             LOG(INFO) << "[DDS] Subscriber initializing...";
-            // 加载 QoS XML
+
+            //------ 1) 加载 QoS Provider XML 文件 ------
             rti::core::QosProviderParams provider_params;
             provider_params.url_profile(config_file_);
             rti::core::default_qos_provider_params(provider_params);
 
-            // 获取默认 provider
             default_provider_ = dds::core::QosProvider::Default();
             if (!default_provider_) return log_error(-1);
 
-            // 创建 participant
+            //------ 2) 注册用户类型 ------
+            rti::domain::register_type<
+                IDCU_ADCU::WIFI::WifiStateMsgs::WifiState>("WifiState");
+            rti::domain::register_type<
+                IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq>("LogUploadReq");
+
+            //------ 3) 按 XML 配置创建 Participant ------
             rti::domain::DomainParticipantConfigParams params(10);
-            participant_ =
-                default_provider_.extensions().create_participant_from_config(
-                    participant_name_, params);
+            participant_ = default_provider_->extensions()
+                               .create_participant_from_config(participant_name_, params);
             if (!participant_) return log_error(-2);
 
-            // 查找 DataReader
+            //------ 4) 查找 DataReader（按名称） ------
             wifi_reader_ = find_reader<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState>(
                 "ADCU_Subscriber1::WifiStateReader");
             log_upload_reader_ =
                 find_reader<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq>(
                     "ADCU_Subscriber1::LogUploadReqReader");
 
-            if (!wifi_reader_ || !log_upload_reader_) return log_error(-3);
+            if (!wifi_reader_.has_value() || !log_upload_reader_.has_value())
+                return log_error(-3);
 
-            // 设置 listener
+            //------ 5) 设置 Listener ------
             setup_listeners();
 
             LOG(INFO) << "[DDS] Subscriber initialized successfully";
@@ -264,36 +291,30 @@ public:
             return -100;
         }
     }
-    // 阻塞 main，直到接收到信号
+
+    // 阻塞直到 shutdown()
     void wait_for_shutdown() {
         std::unique_lock<std::mutex> lock(cv_mutex_);
         cv_.wait(lock, [this]() { return stop_flag_.load(); });
     }
 
-    // 在 signal handler 中调用
     void shutdown() {
         stop_flag_.store(true);
         cv_.notify_all();
     }
 
-    void cleanup() {
-        DDS_ReturnCode_t ret;
-        if (participant_) {
-            ret = participant_.delete_contained_entities();
-            if (ret != DDS_RETCODE_OK) LOG(ERROR) << "delete_contained_entities error " << ret;
-            ret = DDSTheParticipantFactory->delete_participant(participant_);
-            if (ret != DDS_RETCODE_OK) LOG(ERROR) << "delete_participant error " << ret;
-            participant_ = nullptr;
-        }
-    }
 private:
-    std::string config_file_;
+    dds::core::StringSeq config_file_;
     std::string participant_name_;
-    dds::core::QosProvider default_provider_;
-    dds::domain::DomainParticipant participant_;
+    std::optional<dds::core::QosProvider> default_provider_;
+    std::optional<dds::domain::DomainParticipant> participant_;
 
-    dds::sub::DataReader<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState> wifi_reader_;
-    dds::sub::DataReader<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq> log_upload_reader_;
+    // optional DataReader
+    std::optional<dds::sub::DataReader<
+        IDCU_ADCU::WIFI::WifiStateMsgs::WifiState>> wifi_reader_;
+
+    std::optional<dds::sub::DataReader<
+        IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq>> log_upload_reader_;
 
     std::shared_ptr<
         ReaderListener<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState,
@@ -307,26 +328,39 @@ private:
 
     std::function<void(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState&)> wifi_callback_;
     std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)> log_upload_callback_;
+
     std::condition_variable cv_;
     std::mutex cv_mutex_;
     std::atomic<bool> stop_flag_{false};
 
 private:
+
+    // -----------------------
+    // 查找 DataReader (XML 查找)
+    // -----------------------
     template <typename T>
-    dds::sub::DataReader<T> find_reader(const std::string& reader_name) {
-        auto entity = participant_.lookup_datareader_by_name(reader_name);
-        if (!entity) {
-            LOG(ERROR) << "[DDS] Cannot find DataReader: " << reader_name;
-            return dds::sub::DataReader<T>();;
+    std::optional<dds::sub::DataReader<T>>
+    find_reader(const std::string& reader_name) {
+        if (!participant_.has_value()) {
+            LOG(ERROR) << "[DDS] find_reader: participant not initialized";
+            return std::nullopt;
         }
 
-        auto reader = dds::sub::DataReader<T>::narrow(entity);
-        if (!reader) {
-            LOG(ERROR) << "[DDS] Failed to narrow DataReader: " << reader_name;
+        auto reader = rti::sub::find_datareader_by_name<
+            dds::sub::DataReader<T>>(
+            participant_.value(), reader_name);
+
+        if (reader == dds::core::null) {
+            LOG(ERROR) << "[DDS] Cannot find reader: " << reader_name;
+            return std::nullopt;
         }
+
         return reader;
     }
 
+    // -----------------------
+    // 设置 Listener
+    // -----------------------
     void setup_listeners() {
         const auto mask =
             dds::core::status::StatusMask::data_available() |
@@ -335,20 +369,24 @@ private:
             dds::core::status::StatusMask::sample_lost() |
             dds::core::status::StatusMask::sample_rejected();
 
-        if (wifi_callback_) {
+        // Wifi
+        if (wifi_callback_ && wifi_reader_.has_value()) {
             wifi_listener_ = std::make_shared<
                 ReaderListener<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState,
                                decltype(wifi_callback_)>>(
                 wifi_callback_, true);
-            wifi_reader_.set_listener(wifi_listener_.get(), mask);
+
+            wifi_reader_.value().set_listener(wifi_listener_, mask);
         }
 
-        if (log_upload_callback_) {
+        // LogUpload
+        if (log_upload_callback_ && log_upload_reader_.has_value()) {
             log_listener_ = std::make_shared<
                 ReaderListener<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq,
                                decltype(log_upload_callback_)>>(
                 log_upload_callback_, true);
-            log_upload_reader_.set_listener(log_listener_.get(), mask);
+
+            log_upload_reader_.value().set_listener(log_listener_, mask);
         }
     }
 
@@ -377,19 +415,20 @@ int main(int argc, char *argv[]) {
     */
 
     // 设置 signal handler
-    std::signal(SIGINT, signal_handler);
-    std::signal(SIGTERM, signal_handler);
+    signal(SIGINT, signal_handler);
+    signal(SIGTERM, signal_handler);
 
-    g_dds_manager = std::make_shared<DDSSubscriberManager>(
-        "/app/qcraft/external/rtidds_rox/log_upload_dds.xml",
-        "ADCU::ADCU_external_DomainParticipant");
+    dds::core::StringSeq config_files = {std::string("/app/qcraft/external/rtidds_rox/log_upload_dds.xml")};
+    g_dds_manager = std::make_shared<DDSSubscriberManager>(config_files,
+                                                          "ADCU::ADCU_external_DomainParticipant");
+
     // 设置回调
-    g_dds_manager->set_wifi_callback([](const auto& data){
-        LOG(INFO) << "[MAIN] WifiState=" << data.IDCU_WifiCnctSts;
+    g_dds_manager->set_wifi_callback([](const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& wifiStatedata){
+        //LOG(INFO) << "[MAIN] WifiState=" << data.IDCU_WifiCnctSts;
     });
 
-    g_dds_manager->set_log_upload_callback([](const auto& data){
-        LOG(INFO) << "[MAIN] LogUploadReq=" << data.IDCU_TspLogUploadReq;
+    g_dds_manager->set_log_upload_callback([](const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& logUploadReqdata){
+        //LOG(INFO) << "[MAIN] LogUploadReq=" << data.IDCU_TspLogUploadReq;
     });
     
     if (g_dds_manager->init() != 0) {
@@ -399,9 +438,6 @@ int main(int argc, char *argv[]) {
 
     // 阻塞直到收到 SIGINT 或 SIGTERM
     g_dds_manager->wait_for_shutdown();
-
-    // 释放 DDS 资源
-    g_dds_manager->cleanup();
 }
 
 

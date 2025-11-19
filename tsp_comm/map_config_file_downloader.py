@@ -15,7 +15,6 @@ import builtins
 import glog_bridge
 logger = logging.getLogger(__name__)
 
-
 MAP_CONFIG_FILE_ROOT_PATH = '/map/map_odd_config/'
 MAP_ODD_BLACK_LIST_FILE_NAME = 'path_black_list.config'
 MAP_CONFIG_TYPE_TO_CONFIG_FILEPATH_DICT = {
