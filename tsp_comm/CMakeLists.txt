@@ -163,7 +163,7 @@ add_custom_target(generate_nuitka_so ALL
 
 # 使用 shell 命令直接改名
 add_custom_target(rename_nuitka_so ALL
-    COMMAND /bin/bash -c "mv ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
+    COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
     COMMENT "Renaming Nuitka .so to ARM64 naming"
     DEPENDS generate_nuitka_so
 )
@@ -175,9 +175,6 @@ include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
 add_library(map_config_downloader 
     SHARED 
     map_config_file_downloader.cc 
-    #${GENERATED_DIR}/MapConfig.cxx
-    #${GENERATED_DIR}/MapConfigTypeSupport.cxx
-    #${GENERATED_DIR}/MapConfigPlugin.cxx
 )
 add_dependencies(map_config_downloader rename_nuitka_so)
 target_link_libraries(map_config_downloader
@@ -225,30 +222,70 @@ if(TARGET_ARCH STREQUAL "arm64")
     set_target_properties(odd_blacklist_downloader PROPERTIES LINK_FLAGS "-pie")
 endif()
 
+
+
 # -----------------------------
-# 安装部分
+# RTI Connext DDS IDL 生成
 # -----------------------------
-# 头文件安装
-#install(FILES map_config_file_downloader.h DESTINATION include)
+set(NDDSHOME $ENV{NDDSHOME})
+if(NOT NDDSHOME)
+    message(FATAL_ERROR "Please set NDDSHOME environment variable")
+endif()
 
-# pybind11 头文件安装
-#install(DIRECTORY ${PYBIND11_INCLUDE_DIR}/
-#        DESTINATION include/pybind11)
+set(IDL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/idl/log_upload.idl)
+set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
-# 动态库安装
-#install(TARGETS map_config_downloader
-#        LIBRARY DESTINATION lib
-#        PUBLIC_HEADER DESTINATION include)
+file(MAKE_DIRECTORY ${GENERATED_DIR})
 
-# 示例程序安装
-#install(TARGETS test_downloader
-#        RUNTIME DESTINATION bin)
+set(IDL_GENERATED_SRC
+    ${GENERATED_DIR}/log_upload.cxx
+    ${GENERATED_DIR}/log_upload.hpp
+    ${GENERATED_DIR}/log_uploadPlugin.cxx
+    ${GENERATED_DIR}/log_uploadPlugin.hpp
+)
 
-# 可选：安装 SDK 内部依赖库（ARM64）
-#if(TARGET_ARCH STREQUAL "arm64")
-#    install(FILES ${SYSROOT_MINIEYE_SDK_LIBRARY}/libminieye.so
-#                  ${SYSROOT_HOBOT_SDK_LIBRARY}/libhobot.so
-#            DESTINATION lib)
-#    # Python 库也可以随库一起打包
-#    install(FILES ${PYTHON_LIBRARY} DESTINATION lib)
-#endif()
+# 调用 rtiddsgen 生成 C++11 接口
+add_custom_command(
+    OUTPUT ${GENERATED_DIR}/log_upload.cxx ${GENERATED_DIR}/log_upload.hpp
+    COMMAND ${NDDSHOME}/bin/rtiddsgen
+        -language C++11
+        #-example armv8Linux4gcc7.3.0
+        -d ${GENERATED_DIR}
+        ${IDL_FILE}
+    DEPENDS ${IDL_FILE}
+    COMMENT "Running rtiddsgen on ${IDL_FILE}"
+)
+
+# 创建一个虚拟 target 依赖生成命令
+add_custom_target(generate_dds_code ALL
+    DEPENDS ${IDL_GENERATED_SRC}
+)
+
+# 包含生成的代码目录
+include_directories(${GENERATED_DIR} ${NDDSHOME}/include ${NDDSHOME}/include/ndds ${NDDSHOME}/include/ndds/core)
+
+
+# -----------------------------
+# 编译 log_upload.cc + DDS 生成代码
+# -----------------------------
+add_executable(log_uploader
+    log_upload.cc
+    ${IDL_GENERATED_SRC}
+)
+add_dependencies(log_uploader
+    generate_dds_code
+)
+
+target_link_libraries(log_uploader
+    PRIVATE
+    ${NDDSHOME}/lib/${CMAKE_SYSTEM_PROCESSOR}/libnddscpp2.so
+    ${NDDSHOME}/lib/${CMAKE_SYSTEM_PROCESSOR}/libnddsc.so
+    ${NDDSHOME}/lib/${CMAKE_SYSTEM_PROCESSOR}/libnddscore.so
+    pthread
+    glog
+)
+target_compile_options(log_uploader PRIVATE -Wno-attributes)
+if(TARGET_ARCH STREQUAL "arm64")
+    target_compile_options(log_uploader PRIVATE -fPIE)
+    set_target_properties(log_uploader PROPERTIES LINK_FLAGS "-pie")
+endif()
