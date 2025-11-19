@@ -1,0 +1,31 @@
+module IDCU_ADCU {
+
+module WIFI {
+module WifiStateMsgs {
+        enum IDCU_WifiCnctSts {
+          /* Init_No_Wifi*/
+          @value(0)
+          Init_No_Wifi
+          /* VDC_Wifi_Connected*/,
+          @value(1)
+          VDC_Wifi_Connected
+          /* Other_Wifi_Connected*/,
+          @value(2)
+          Other_Wifi_Connected
+        };
+        struct WifiState {
+          IDCU_ADCU::WIFI::WifiStateMsgs::IDCU_WifiCnctSts IDCU_WifiCnctSts;
+        };
+      };
+  };
+
+module LogUpload {
+module LogUploadReqMsgs {
+        struct LogUploadReq {
+          /* IDCU转发TSP云端ADCU日志上传请求 */
+          string<1024> IDCU_TspLogUploadReq;
+        };
+      };
+  };
+
+};
