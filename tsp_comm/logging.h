@@ -122,7 +122,7 @@ root_logger.propagate = False
 private:
     DailyRollingLogSink(const std::string& app_name, const std::string& log_dir)
         : app_name_(app_name), log_dir_(log_dir),
-          log_file_(nullptr), max_file_size_bytes_(10 * 1024 * 1024)
+          log_file_(nullptr), max_file_size_bytes_(30 * 1024 * 1024)
     {
         BindPythonLogging();
         OpenLogFile();
@@ -130,7 +130,7 @@ private:
 
     void CheckDateOrSizeRollOver(const struct tm* tm_time) {
         char datebuf[32];
-        std::strftime(datebuf, sizeof(datebuf), "%Y-%m-%d", tm_time);
+        std::strftime(datebuf, sizeof(datebuf),"%Y%m%d", tm_time);
         std::string cur_date(datebuf);
 
         bool need_roll = false;
@@ -152,7 +152,7 @@ private:
         char timebuf[32];
         std::time_t t = std::time(nullptr);
         std::tm* tm = std::localtime(&t);
-        std::strftime(timebuf, sizeof(timebuf), "%Y%m%d%H%M%S", tm);
+        std::strftime(timebuf, sizeof(timebuf), "%Y%m%d_%H%M%S", tm);
 
         current_date_ = std::string(timebuf, 8);
         current_filename_ = log_dir_ + "/" + app_name_ + "_" + timebuf + ".log";

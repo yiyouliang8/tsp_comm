@@ -15,11 +15,11 @@ int main(int argc, char* argv[]) {
     py::scoped_interpreter guard{};  // Python 初始化
     // --- Step 1: 初始化 Glog ---
     const std::string app_name = "odd_blacklist_downloader";
-    const std::string log_dir = "/log/qcraft";
+    const std::string log_dir = "/log/rox";
     FLAGS_logtostderr     = false;
     FLAGS_alsologtostderr = false;
     FLAGS_log_prefix      = false;
-    FLAGS_max_log_size    = 10;  // 10MB
+    //FLAGS_max_log_size    = 10;  // 10MB
     FLAGS_stop_logging_if_full_disk = true;
     google::InitGoogleLogging(app_name.c_str());
 
