@@ -1,0 +1,312 @@
+<!--
+RTI Data Distribution Service Deployment
+-->
+<dds xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+     xsi:noNamespaceSchemaLocation="http://community.rti.com/schema/6.1.2/rti_dds_profiles.xsd">
+    <qos_library name="ROX_Library">
+      <qos_profile name="ROX_Base_Profile">
+        <domain_participant_qos>
+          <transport_builtin>
+            <udpv4>
+              <allow_interfaces_list>
+                <element>eth0.4</element>
+              </allow_interfaces_list>
+            </udpv4>
+          </transport_builtin>
+          <discovery>
+            <initial_peers>
+              <element>builtin.udpv4://172.16.4.6</element>
+            </initial_peers>
+          </discovery>
+          <discovery_config>
+            <subscription_writer>
+              <max_bytes_per_nack_response>1400</max_bytes_per_nack_response>
+              <!-- These settings prevent a noticeable delay during discovery. -->
+              <fast_heartbeat_period>
+                <sec>DURATION_ZERO_SEC</sec>
+                <nanosec>200000000</nanosec>
+              </fast_heartbeat_period>
+              <late_joiner_heartbeat_period>
+                <sec>DURATION_ZERO_SEC</sec>
+                <nanosec>200000000</nanosec>
+              </late_joiner_heartbeat_period>
+              <max_heartbeat_retries>150</max_heartbeat_retries>
+            </subscription_writer>
+            <publication_writer>
+              <max_bytes_per_nack_response>1400</max_bytes_per_nack_response>
+              <!-- These settings prevent a noticeable delay during discovery. -->
+              <fast_heartbeat_period>
+                <sec>DURATION_ZERO_SEC</sec>
+                <nanosec>200000000</nanosec>
+              </fast_heartbeat_period>
+              <late_joiner_heartbeat_period>
+                <sec>DURATION_ZERO_SEC</sec>
+                <nanosec>200000000</nanosec>
+              </late_joiner_heartbeat_period>
+              <max_heartbeat_retries>150</max_heartbeat_retries>
+            </publication_writer>
+            <publication_writer_publish_mode>
+              <kind>ASYNCHRONOUS_PUBLISH_MODE_QOS</kind>
+            </publication_writer_publish_mode>
+            <subscription_writer_publish_mode>
+              <kind>ASYNCHRONOUS_PUBLISH_MODE_QOS</kind>
+            </subscription_writer_publish_mode>
+          </discovery_config>
+          <property>
+            <value>
+              <element>
+                <name>dds.clock.internal_clock</name>
+                <value>monotonic</value>
+              </element>
+              <element>
+                <name>dds.transport.UDPv4.builtin.parent.message_size_max</name>
+                <value>1400</value>
+              </element>
+            </value>
+          </property>
+          <participant_name>
+            <name>ROX_General_DomainParticipant</name>
+          </participant_name>
+        </domain_participant_qos>
+      </qos_profile>
+
+      <qos_profile name = "ROX_EndPoint_Liveness_Profile">
+        <datawriter_qos>
+          <liveliness>
+            <kind>DDS_AUTOMATIC_LIVELINESS_QOS</kind>
+            <lease_duration>
+              <sec>DURATION_ZERO_SEC</sec>
+              <nanosec>500000000</nanosec>
+            </lease_duration>
+          </liveliness>
+        </datawriter_qos>
+        <datareader_qos>
+          <liveliness>
+            <kind>DDS_AUTOMATIC_LIVELINESS_QOS</kind>
+            <lease_duration>
+              <sec>DURATION_ZERO_SEC</sec>
+              <nanosec>500000000</nanosec>
+            </lease_duration>
+          </liveliness>
+        </datareader_qos>
+      </qos_profile>
+
+      <qos_profile name="ROX_General_Profile_Debug">
+        <base_name>
+          <element>ROX_Library::ROX_Base_Profile</element>
+        </base_name>
+        <domain_participant_qos>
+          <resource_limits>
+            <type_object_max_serialized_length>200000</type_object_max_serialized_length>
+          </resource_limits>
+        </domain_participant_qos>
+      </qos_profile>
+
+      <qos_profile name="ROX_General_Profile_Release">
+        <base_name>
+          <element>BuiltinQosSnippetLib::Optimization.Discovery.Participant.Compact</element>
+          <element>ROX_Library::ROX_Base_Profile</element>
+        </base_name>
+        <domain_participant_qos>
+          <resource_limits>
+            <type_object_max_serialized_length>200000</type_object_max_serialized_length>
+          </resource_limits>
+          <!-- Turn off RTPX packets from propagating to RTI Tools such as Admin Console -->
+          <discovery_config>
+            <default_domain_announcement_period>
+              <sec>DURATION_INFINITE_SEC</sec>
+              <nanosec>DURATION_INFINITE_NSEC</nanosec>
+            </default_domain_announcement_period>
+          </discovery_config>
+          <!-- To disable the notification of IP locator changes -->
+          <property>
+            <value>
+              <element>
+                <name>dds.transport.UDPv4.builtin.disable_interface_tracking</name>
+                <value>true</value>
+              </element>
+            </value>
+          </property>
+        </domain_participant_qos>
+      </qos_profile>
+
+      <qos_profile name="ROX_Durability_Profile">
+        <datawriter_qos>
+          <!-- Connext DDS will store and send previously published DDS samples for delivery to newly discovered DataReaders as long as the DataWriter still exists.--> 
+          <!-- For this setting to be effective, you must also set the RELIABILITY QosPolicy kind to Reliable-->
+          <durability>
+            <kind>TRANSIENT_LOCAL_DURABILITY_QOS</kind>
+          </durability>
+          <!-- Set the number of storage samples to 1-->
+          <history>
+            <kind>KEEP_LAST_HISTORY_QOS</kind>
+            <depth>1</depth>
+          </history>
+        </datawriter_qos>
+        <datareader_qos>
+          <durability>
+            <kind>TRANSIENT_LOCAL_DURABILITY_QOS</kind>
+          </durability>
+          <history>
+            <kind>KEEP_LAST_HISTORY_QOS</kind>
+            <depth>1</depth>
+          </history>
+        </datareader_qos>
+          </qos_profile>
+
+      <qos_profile name="ROX_BestEffort_Profile" base_name="BuiltinQosLib::Generic.BestEffort" >
+        <base_name>
+          <element>ROX_Library::ROX_General_Profile_Release</element>
+          <element>ROX_Library::ROX_EndPoint_Liveness_Profile</element>
+        </base_name>
+        <datawriter_qos>
+          <history>
+            <depth>1</depth> <!-- override BuiltinQosLib::Generic.BestEffort where history depth is 100 -->
+          </history>
+          <resource_limits>
+            <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+            <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+            <!--max_instances>1</max_instances--> <!-- no usage of keys means there is only 1 instance -->
+            <!--max_samples>1</max_samples--> <!-- for best effort, there is no point to allocate more than 1 sample in the queue -->
+            <max_samples_per_instance>1</max_samples_per_instance> <!-- for best effort, there is no point to allocate more than 1 sample in the queue -->
+          </resource_limits>
+        </datawriter_qos>
+        <datareader_qos>
+          <history>
+            <depth>1</depth> <!-- override BuiltinQosLib::Generic.BestEffort where history depth is 100 -->
+          </history>
+          <resource_limits>
+            <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+            <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+            <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+            <!--max_samples>1</max_samples--> <!-- for best effort, there is no point to allocate more than 1 sample in the queue -->
+            <!--max_samples_per_instance>1</max_samples_per_instance--> <!-- for best effort, there is no point to allocate more than 1 sample in the queue -->
+          </resource_limits>
+        </datareader_qos>
+      </qos_profile>
+
+      <qos_profile name="ROX_Reliable_Profile" base_name="BuiltinQosLib::Generic.StrictReliable">
+        <base_name>
+          <element>ROX_Library::ROX_General_Profile_Release</element>
+          <element>ROX_Library::ROX_EndPoint_Liveness_Profile</element>
+        </base_name>
+        <datawriter_qos>
+          <resource_limits>
+            <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+            <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+            <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+            <!--<max_samples>1024</max_samples>--> <!-- ## TO REVIEW: maximum queue size-->
+            <!--<max_samples_per_instance>1024</max_samples_per_instance>--> <!-- same as max_samples, unless there are more than 1 instances we need to split sample queue accordingly -->
+          </resource_limits>
+        </datawriter_qos>
+        <datareader_qos>
+          <resource_limits>
+            <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+            <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+            <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+            <!--<max_samples>1024</max_samples>--> <!-- ## TO REVIEW: maximum queue size-->
+            <!--<max_samples_per_instance>1024</max_samples_per_instance>--> <!-- same as max_samples, unless there are more than 1 instances we need to split sample queue accordingly -->
+          </resource_limits>
+        </datareader_qos>
+      </qos_profile>
+
+      <qos_profile name="ROX_Reliable_Durability_Profile" base_name="BuiltinQosLib::Generic.StrictReliable">
+        <base_name>
+          <element>ROX_Library::ROX_General_Profile_Release</element>
+          <element>ROX_Library::ROX_Durability_Profile</element>
+          <element>ROX_Library::ROX_EndPoint_Liveness_Profile</element>
+        </base_name>
+        <datawriter_qos>
+          <resource_limits>
+            <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+            <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+            <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+            <!--<max_samples>1024</max_samples>--> <!-- ## TO REVIEW: maximum queue size-->
+            <!--<max_samples_per_instance>1024</max_samples_per_instance>--> <!-- same as max_samples, unless there are more than 1 instances we need to split sample queue accordingly -->
+          </resource_limits>
+        </datawriter_qos>
+        <datareader_qos>
+          <resource_limits>
+            <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+            <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+            <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+            <!--<max_samples>1024</max_samples>--> <!-- ## TO REVIEW: maximum queue size-->
+            <!--<max_samples_per_instance>1024</max_samples_per_instance>--> <!-- same as max_samples, unless there are more than 1 instances we need to split sample queue accordingly -->
+          </resource_limits>
+        </datareader_qos>
+      </qos_profile>
+
+      <qos_profile name="ROX_Reliable_LargeData_Profile" base_name="BuiltinQosLib::Generic.StrictReliable.LargeData">
+      <base_name>
+        <element>ROX_Library::ROX_General_Profile_Release</element>
+        <element>ROX_Library::ROX_EndPoint_Liveness_Profile</element>
+      </base_name>
+      <datawriter_qos>
+        <resource_limits>
+          <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+          <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+          <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+          <!--<max_samples>1024</max_samples>--> <!-- ## TO REVIEW: maximum queue size-->
+          <!--<max_samples_per_instance>1024</max_samples_per_instance>--> <!-- same as max_samples, unless there are more than 1 instances we need to split sample queue accordingly -->
+        </resource_limits>
+        <publish_mode>
+          <kind>ASYNCHRONOUS_PUBLISH_MODE_QOS</kind>
+        </publish_mode>
+      </datawriter_qos>
+      <datareader_qos>
+        <resource_limits>
+          <initial_instances>1</initial_instances> <!-- allocate the minimum number of instances upon startup -->
+          <initial_samples>1</initial_samples> <!-- allocate the minimum number of samples upon startup -->
+          <max_instances>1</max_instances> <!-- no usage of keys means there is only 1 instance -->
+          <!--<max_samples>1024</max_samples>--> <!-- ## TO REVIEW: maximum queue size-->
+          <!--<max_samples_per_instance>1024</max_samples_per_instance>--> <!-- same as max_samples, unless there are more than 1 instances we need to split sample queue accordingly -->
+        </resource_limits>
+      </datareader_qos>
+      </qos_profile>
+    </qos_library>
+
+    <!-- Domain Library -->
+    <domain_library name="ROXLibrary">
+      <domain name="ADCU_IDCU" domain_id="1">
+        <register_type name="WifiState_t" type_ref="IDCU_ADCU::WIFI::WifiStateMsgs::WifiState"/>
+        <register_type name="LogUploadReq_t" type_ref="IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq"/>
+        <topic name="WifiState" register_type_ref="WifiState_t"/>
+        <topic name="LogUploadReq" register_type_ref="LogUploadReq_t"/>
+      </domain>
+    </domain_library>
+
+    <!-- Participant library -->
+    <domain_participant_library name="ADCU">
+      <domain_participant name="ADCU_external_DomainParticipant" domain_ref="ROXLibrary::ADCU_IDCU">
+        <subscriber name="ADCU_Subscriber1">
+          <data_reader name="WifiStateReader" topic_ref="WifiState">
+            <datareader_qos base_name="ROX_Library::ROX_BestEffort_Profile">
+            </datareader_qos>
+          </data_reader>
+          <data_reader name="LogUploadReqReader" topic_ref="LogUploadReq">
+            <datareader_qos base_name="ROX_Library::ROX_Reliable_Profile">
+            </datareader_qos>
+          </data_reader>
+        </subscriber>
+        <domain_participant_qos base_name="ROX_Library::ROX_BestEffort_Profile">
+        </domain_participant_qos>
+      </domain_participant>
+    </domain_participant_library>
+
+    <domain_participant_library name="IDCU">
+      <domain_participant name="IDCU_external_DomainParticipant" domain_ref="ROXLibrary::ADCU_IDCU">
+        <publisher name="IDCU_Publisher1">
+         <data_writer name="WifiStateWriter" topic_ref="WifiState">
+            <datawriter_qos base_name="ROX_Library::ROX_BestEffort_Profile">
+            </datawriter_qos>
+          </data_writer>
+         <data_writer name="LogUploadReqWriter" topic_ref="LogUploadReq">
+            <datawriter_qos base_name="ROX_Library::ROX_Reliable_Profile">
+            </datawriter_qos>
+          </data_writer>
+        </publisher>
+        <domain_participant_qos base_name="ROX_Library::ROX_BestEffort_Profile">
+        </domain_participant_qos>
+      </domain_participant>
+    </domain_participant_library>
+</dds>

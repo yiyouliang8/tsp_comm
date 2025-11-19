@@ -10,7 +10,7 @@ set(CMAKE_VERBOSE_MAKEFILE ON)
 
 # 默认目标架构为 x64
 if(NOT DEFINED TARGET_ARCH)
-    set(TARGET_ARCH x64)
+    set(TARGET_ARCH arm64)
 endif()
 message(STATUS "Target architecture: ${TARGET_ARCH}")
 
@@ -160,7 +160,7 @@ set_target_properties(map_config_downloader PROPERTIES
 )
 
 # -----------------------------
-# 测试程序
+# 生成odd_blacklist_downloader 程序
 # -----------------------------
 add_executable(odd_blacklist_downloader 
     odd_blacklist_downloader.cc
@@ -188,9 +188,6 @@ endif()
 
 
 
-
-
-
 # -----------------------------
 # RTI Connext DDS IDL 生成
 # -----------------------------
@@ -199,51 +196,54 @@ if(NOT NDDSHOME)
     message(FATAL_ERROR "Please set NDDSHOME environment variable")
 endif()
 
-
-
 #list(APPEND CMAKE_MODULE_PATH "${NDDSHOME}/resource/cmake")
 #find_package(RTIConnextDDS REQUIRED COMPONENTS core)
 
 
 set(DDS_LIB_DIR ${NDDSHOME}/lib/armv8Linux4gcc7.3.0)
-set(IDL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/idl/log_upload.idl)
 set(GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${GENERATED_DIR})
+#set(IDL_FILES ${CMAKE_CURRENT_SOURCE_DIR}/idl/log_upload.idl)
+# 自动搜索 idl 目录下的所有 .idl 文件
+file(GLOB IDL_FILES "${CMAKE_CURRENT_SOURCE_DIR}/idl/*.idl")
+# 必须检查，否则无文件时会导致生成命令失败
+if(IDL_FILES STREQUAL "")
+    message(FATAL_ERROR "No IDL files found in ${CMAKE_CURRENT_SOURCE_DIR}/idl")
+endif()
+
+message(STATUS "Found IDL files: ${IDL_FILES}")
 
 
+# -------------------------------
+# 根据 IDL 文件自动生成 GENERATED_SRC
+# -------------------------------
+set(GENERATED_SRC "")
+foreach(idl ${IDL_FILES})
+    # 提取文件名不带路径与扩展名，例如 "log_upload"
+    get_filename_component(idl_name ${idl} NAME_WE)
 
-# 自定义 target，调用 rtiddsgen 生成代码
-#add_custom_target(generate_dds_code ALL
-#    COMMAND ${NDDSHOME}/bin/rtiddsgen
-#            -language C++11
-#            -replace
-#            -d ${GENERATED_DIR}
-#            #-unboundedSupport
-#            #-namespace
-#            ${IDL_FILE}
-#    DEPENDS ${IDL_FILE}
-#    COMMENT "Running rtiddsgen on ${IDL_FILE}"
-#)
+    # 对 RTI Connext DDS，每个 IDL 会生成以下四个文件：
+    #   <name>.cxx
+    #   <name>.hpp
+    #   <name>Plugin.cxx
+    #   <name>Plugin.hpp
 
-#file(GLOB IDL_GENERATED_SRC
-#    "${GENERATED_DIR}/*.cxx"
-#    "${GENERATED_DIR}/*.hpp"
-#)
-#
-## 打印内容
-#message(STATUS "IDL_GENERATED_SRC contains: ${IDL_GENERATED_SRC}")
+    list(APPEND GENERATED_SRC
+        "${GENERATED_DIR}/${idl_name}.cxx"
+        "${GENERATED_DIR}/${idl_name}.hpp"
+        "${GENERATED_DIR}/${idl_name}Plugin.cxx"
+        "${GENERATED_DIR}/${idl_name}Plugin.hpp"
+    )
+endforeach()
 
-set(GENERATED_SRC 
-"${GENERATED_DIR}/log_upload.cxx"
-"${GENERATED_DIR}/log_upload.hpp"
-"${GENERATED_DIR}/log_uploadPlugin.hpp"
-"${GENERATED_DIR}/log_uploadPlugin.cxx"
-)
+message(STATUS "Auto-generated GENERATED_SRC = ${GENERATED_SRC}")
 
 add_custom_command(
     OUTPUT ${GENERATED_SRC}
-    COMMAND rtiddsgen -language C++11 -replace -d ${GENERATED_DIR} ${IDL_FILE}
-    DEPENDS ${IDL_FILE}
+    COMMAND rtiddsgen -language C++11 -replace -d ${GENERATED_DIR} ${IDL_FILES}
+    DEPENDS ${IDL_FILES}
+    VERBATIM
+    USES_TERMINAL
 )
 
 
@@ -277,10 +277,14 @@ link_directories(${DDS_LIB_DIR})
 # -----------------------------
 # 编译 log_upload.cc + DDS 生成代码
 # -----------------------------
+# 生成odd_blacklist_downloader 程序
+# -----------------------------
+# -----------------------------
 add_executable(log_uploader
     log_upload.cc
     ${IDL_GENERATED_SRC}
 )
+
 add_dependencies(log_uploader
     dds_generated
 )

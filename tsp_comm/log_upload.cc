@@ -9,10 +9,11 @@ https://community.rti.com/kb/how-do-i-use-traditional-c-and-modern-c-apis-same-a
 #include <dds/dds.hpp>
 //#include "dds/core/QosProvider.hpp"
 #include "dds/core/ddscore.hpp"
-#include <dds/sub/DataReader.hpp>
-#include <dds/sub/find.hpp>
-#include <dds/pub/DataWriter.hpp>
-#include <dds/pub/find.hpp>
+#include "dds/sub/DataReader.hpp"
+#include "dds/sub/find.hpp"
+#include "dds/pub/DataWriter.hpp"
+#include "dds/pub/find.hpp"
+#include "rti/config/Logger.hpp"
 #include "log_upload.hpp"
 #include <functional>
 #include <memory>
@@ -257,14 +258,14 @@ public:
 
             //------ 2) 注册用户类型 ------
             rti::domain::register_type<
-                IDCU_ADCU::WIFI::WifiStateMsgs::WifiState>("WifiState");
+                IDCU_ADCU::WIFI::WifiStateMsgs::WifiState>("WifiState_t");
             rti::domain::register_type<
-                IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq>("LogUploadReq");
+                IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq>("LogUploadReq_t");
 
             //------ 3) 按 XML 配置创建 Participant ------
-            rti::domain::DomainParticipantConfigParams params(10);
+            //rti::domain::DomainParticipantConfigParams params(1);
             participant_ = default_provider_->extensions()
-                               .create_participant_from_config(participant_name_, params);
+                               .create_participant_from_config(participant_name_);
             if (!participant_) return log_error(-2);
 
             //------ 4) 查找 DataReader（按名称） ------
@@ -407,12 +408,10 @@ void signal_handler(int /*sig*/) {
 }
 
 int main(int argc, char *argv[]) {
-    google::InitGoogleLogging("dds_subscriber");
-    /* Uncomment this to turn on additional logging
-    NDDSConfigLogger::get_instance()->
-        set_verbosity_by_category(NDDS_CONFIG_LOG_CATEGORY_API, 
-                                  NDDS_CONFIG_LOG_VERBOSITY_STATUS_ALL);
-    */
+    google::InitGoogleLogging("log_uploader");
+    rti::config::Logger::instance().verbosity(rti::config::Verbosity::STATUS_ALL);
+    rti::config::Logger::instance().print_format(rti::config::PrintFormat::VERBOSE_TIMESTAMPED);
+    rti::config::Logger::instance().verbosity_by_category(rti::config::LogCategory::ALL_CATEGORIES);
 
     // 设置 signal handler
     signal(SIGINT, signal_handler);
