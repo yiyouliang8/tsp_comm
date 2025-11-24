@@ -68,6 +68,7 @@ class APIClient:
         sn: str,
         env: str = 'qa',
         key: bytes = b'',
+        region：str ='demestic' ,
         debug_mode: bool = False,
     ):
         """
@@ -77,16 +78,20 @@ class APIClient:
         :param key: AES128-CBC key. If not given (and not debug_mode), will get from system.
         """
         # Urls which used to upload files to tsp server.
-        self._upload_prepare_url = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/upload/url/get'
-        self._upload_report_url = (
-            'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/collection/end/report' # other return abandon
+        self._upload_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
+        self._upload_domestic_report_url = (
+            'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report' # other return abandon
         )
-
         # Urls which used to download files from tsp server.
-        self._download_prepare_url = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/get'
-        self._download_report_url = (
+        self._download_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/get'
+        self._download_domestic_report_url  = (
             'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/upload/status'
         )
+
+        self._upload_foreign_qa_prepare_url  = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
+        self._upload_foreign_qa_report_url   = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report'
+        self._upload_foreign_p_prepare_url   = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/upload/url/get'
+        self._upload_foreign_p_report_url    = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/collection/end/report'
 
         # Whether current error is sign verification failure
         self._sign_verification_failure = False
@@ -109,19 +114,45 @@ class APIClient:
         sn="111111"
         '''
         self._env = env
+        self._region = region;
         logger.info('Current env is %s', self._env)
+        logger.info('Current region is %s', self._region)
 
         if self._env == 'p':
-            self._upload_prepare_url   = self._upload_prepare_url.replace('qa-adcu', 'adcu')
-            self._upload_report_url    = self._upload_report_url.replace('qa-adcu', 'adcu')
-            self._download_prepare_url = self._download_prepare_url.replace('qa-adcu', 'adcu')
-            self._download_report_url  = self._download_report_url.replace('qa-adcu', 'adcu')
+            if self._region == 'domestic':
+                self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',   'adcu')
+                self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',    'adcu')
+                self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu', 'adcu')
+                self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu',  'adcu')
+            elif:
+                self._upload_prepare_url   = self._upload_foreign_p_prepare_url
+                self._upload_report_url    = self._upload_foreign_p_report_url
+                self._download_prepare_url = ""
+                self._download_report_url  = ""
         elif self._env == 'pp':
-            self._upload_prepare_url   = self._upload_prepare_url.replace('qa-adcu', 'pp-adcu')
-            self._upload_report_url    = self._upload_report_url.replace('qa-adcu', 'pp-adcu')
-            self._download_prepare_url = self._download_prepare_url.replace('qa-adcu', 'pp-adcu')
-            self._download_report_url  = self._download_report_url.replace('qa-adcu', 'pp-adcu')
-
+            if self._region == 'demestic':
+                self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',   'pp-adcu')
+                self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',    'pp-adcu')
+                self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu', 'pp-adcu')
+                self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu',  'pp-adcu')
+            elif :
+                logging.info('foreign region without pp env pass')
+                self._upload_prepare_url   = " "
+                self._upload_report_url    = " "
+                self._download_prepare_url = " "
+                self._download_report_url  = " "
+                pass
+        elif self._env == 'qa':
+            if self._region == 'demestic':
+                self._upload_prepare_url   = self._upload_domestic_prepare_url 
+                self._upload_report_url    = self._upload_domestic_report_url
+                self._download_prepare_url = self._download_domestic_prepare_url
+                self._download_report_url  = self._download_domestic_report_url
+            else:
+                self._upload_prepare_url   = self._upload_foreign_qa_prepare_url
+                self._upload_report_url    = self._upload_foreign_qa_report_url
+                self._download_prepare_url = ""
+                self._download_report_url  = ""
         self._vin = vin
         self._sn  = sn
         self._key = key

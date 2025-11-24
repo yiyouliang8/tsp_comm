@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-# Copyright @2024 Pony AI Inc. All rights reserved.
+# Copyright @2025 ROX  Inc. All rights reserved.
 
 import argparse
 import datetime

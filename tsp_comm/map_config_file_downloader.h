@@ -9,6 +9,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/embed.h>
 #include "libSysInfo/ISysInfoInterface.h"
+#include <glog/logging.h>
 namespace py = pybind11;
 
 /**
