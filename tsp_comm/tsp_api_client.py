@@ -68,7 +68,7 @@ class APIClient:
         sn: str,
         env: str = 'qa',
         key: bytes = b'',
-        region：str ='demestic' ,
+        region: str ='demestic' ,
         debug_mode: bool = False,
     ):
         """
@@ -124,7 +124,7 @@ class APIClient:
                 self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',    'adcu')
                 self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu', 'adcu')
                 self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu',  'adcu')
-            elif:
+            else:
                 self._upload_prepare_url   = self._upload_foreign_p_prepare_url
                 self._upload_report_url    = self._upload_foreign_p_report_url
                 self._download_prepare_url = ""
@@ -135,7 +135,7 @@ class APIClient:
                 self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',    'pp-adcu')
                 self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu', 'pp-adcu')
                 self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu',  'pp-adcu')
-            elif :
+            else :
                 logging.info('foreign region without pp env pass')
                 self._upload_prepare_url   = " "
                 self._upload_report_url    = " "
@@ -263,34 +263,61 @@ class APIClient:
             },
             'post',
         )
+        if not prepare_result or not prepare_result.keys():
+            logger.error("[ERROR] _get_or_post_with_auth() 返回空结果，跳过后续处理")
+            return
+
         logger.info('Prepare result: %s', prepare_result)
         logger.error('Perpare finish, uploading file...')
 
+        required_field = ["uploadUrl", "seqNo", "fileId"]
+        # 校验必须存在且非空
+        for key in required_field:
+            if key not in prepare_result:
+                logger.error(f"tsp response msg  missing key: {key}")
+                return None
+            if prepare_result[key] is None or prepare_result[key] == "":
+                logger.error(f"tsp response msg key {key} is empty")
+                return None
+
         upload_url = prepare_result['uploadUrl']
         seq_no     = prepare_result['seqNo']
+        file_id    = prepare_result['fileId']
 
-        if os.path.splitext(filepath.name)[1] == '.tar.xz':
-            # Upload tar.xz file.
+        if os.path.splitext(filepath.name)[1] == '.7z':
+            # Upload 7z file.
             upload_headers = {
-                'Content-Type': 'application/x-gtar',
+                'Content-Type': 'application/x-7z-compressed',
             }
-            requests.put(
+            resp = requests.put(
                 upload_url, headers=upload_headers, data=filepath.open('rb')
-            ).raise_for_status()
+            )
         else:
             # Upload text file.
-            requests.put(upload_url, data=filepath.open('rb')).raise_for_status()
-        logger.error('Upload done, reporting status...')
+            resp = requests.put(upload_url, data=filepath.open('rb'))
+
+         #上传结果 0=失败，1=成功
+         resp_result="0"
+         if resp.ok:
+            resp_result="1"
+            logger.info("Upload success")
+         else:
+            resp_result="0"
+            logger.info("Upload failed:", resp.status_code, resp.text)
+
+         logger.info('Upload done, reporting status...')
 
         self._get_or_post_with_auth(
             self._upload_report_url,
             {
-                'seqNo': str(seq_no),
-                'reportTime': int(time.time() * 1000),
+                'seqNo':   str(seq_no),
+                'fileId' : str(file_id),
+                'result' : str(resp_result),
+                'reportTime': long(time.time() * 1000),
             },
             'post',
         )
-        logger.error('Report finish')
+        logger.info('Report finish')
 
     def download(
         self,

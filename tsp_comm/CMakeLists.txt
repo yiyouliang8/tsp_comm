@@ -299,8 +299,12 @@ target_link_libraries(log_uploader
     ${DDS_LIB_DIR}/libnddsmetp.so
     ${DDS_LIB_DIR}/libnddstransporttcp.so
     ${DDS_LIB_DIR}/librtimonitoring.so
+    TboxCtrl
+    minieye_sysinfo
+    nnmsg
     pthread
     glog
+    ${PYTHON_LIBRARY}
 )
 
 
