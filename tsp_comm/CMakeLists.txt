@@ -89,7 +89,7 @@ set(MAP_DOWNLOADER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cp
 # /opt/python3.11-x86_64/bin/python3.11 -m pip install --user  requests
 
 # 定义生成的 .so 名称
-set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so)
+set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-x86_64-linux-gnu.so)
 set(MAP_DOWNLOADER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-aarch64-linux-gnu.so)
 
 # 定义一个单线程的 JOB POOL
@@ -130,7 +130,7 @@ add_custom_target(generate_nuitka_so ALL
 
 # 使用 shell 命令直接改名
 add_custom_target(rename_nuitka_so ALL
-    COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
+    COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-x86_64-linux-gnu.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
     COMMENT "Renaming Nuitka .so to ARM64 naming"
     DEPENDS generate_nuitka_so
 )
@@ -186,6 +186,54 @@ endif()
 
 
 
+##########################################log_upload begin #####################################################
+
+# 定义生成的 .so 名称
+set(LOG_UPLOAD_SO ${NUITKA_OUTPUT_DIR}/log_uploader_impl.cpython-311-x86_64-linux-gnu.so)
+set(LOG_UPLOAD_SO_RENAMED ${NUITKA_OUTPUT_DIR}/log_uploader_impl.cpython-311-aarch64-linux-gnu.so)
+
+# 定义一个单线程的 JOB POOL
+set_property(GLOBAL PROPERTY JOB_POOLS nuitka_pool=1)
+add_custom_command(
+    OUTPUT ${LOG_UPLOAD_SO}
+    COMMAND ${HOST_PYTHON} -m nuitka
+            --module
+            --output-dir=${NUITKA_OUTPUT_DIR}
+            --include-module=tsp_api_client
+            --include-package=requests
+            --include-package=urllib3
+            --include-package=certifi
+            --include-package=idna
+            --include-package=charset_normalizer
+            --include-package=json
+            --include-package=http
+            --include-package=http.client
+            --include-package=ssl
+            --include-package=encodings
+            --include-package=email
+            --include-package=email.mime
+            --include-package=socket
+            #--include-data-file=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/certifi/cacert.pem=certifi/cacert.pem
+            --follow-import-to=tsp_api_client
+            --follow-import-to=glog_bridge
+            --nofollow-import-to=numpy
+            ${CMAKE_SOURCE_DIR}/log_uploader_impl.py
+    DEPENDS
+        ${CMAKE_SOURCE_DIR}/log_uploader_impl.py
+        ${CMAKE_SOURCE_DIR}/tsp_api_client.py
+    JOB_POOL nuitka_pool
+    COMMENT "Generating Python shared object with Nuitka..."
+)
+add_custom_target(generate_nuitka_log_upload_so ALL
+    DEPENDS ${LOG_UPLOAD_SO}
+)
+
+# 使用 shell 命令直接改名
+add_custom_target(rename_nuitka_log_upload_so ALL
+    COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/log_uploader_impl.cpython-311-x86_64-linux-gnu.so ${LOG_UPLOAD_SO_RENAMED} || true"
+    COMMENT "Renaming Nuitka .so to ARM64 naming"
+    DEPENDS generate_nuitka_log_upload_so
+)
 
 
 # -----------------------------
@@ -287,8 +335,8 @@ add_executable(log_uploader
 
 add_dependencies(log_uploader
     dds_generated
+    rename_nuitka_log_upload_so
 )
-
 
 target_link_libraries(log_uploader
     PRIVATE
@@ -306,8 +354,6 @@ target_link_libraries(log_uploader
     glog
     ${PYTHON_LIBRARY}
 )
-
-
 
 target_compile_options(log_uploader PRIVATE -Wno-attributes -fpermissive )
 if(TARGET_ARCH STREQUAL "arm64")

@@ -254,7 +254,8 @@ class APIClient:
 
     def upload(self, filepath: pathlib.Path, extra_params: tp.Dict[str, str]):
         logger.error('Uploading %s, params=%s...', filepath, extra_params)
-        filename = filepath.name[:50]  # seems that their server limits the filename length...
+        filename = filepath.name[:50]
+
         prepare_result = self._get_or_post_with_auth(
             self._upload_prepare_url,
             {
@@ -263,61 +264,69 @@ class APIClient:
             },
             'post',
         )
+
         if not prepare_result or not prepare_result.keys():
-            logger.error("[ERROR] _get_or_post_with_auth() 返回空结果，跳过后续处理")
+            logger.error("[ERROR] _get_or_post_with_auth() 返回空结果")
             return
 
-        logger.info('Prepare result: %s', prepare_result)
-        logger.error('Perpare finish, uploading file...')
+        # 校验字段
+        for key in ("uploadUrl", "seqNo", "fileId"):
+            if not prepare_result.get(key):
+                logger.error(f"tsp response missing or empty: {key}")
+                return
 
-        required_field = ["uploadUrl", "seqNo", "fileId"]
-        # 校验必须存在且非空
-        for key in required_field:
-            if key not in prepare_result:
-                logger.error(f"tsp response msg  missing key: {key}")
-                return None
-            if prepare_result[key] is None or prepare_result[key] == "":
-                logger.error(f"tsp response msg key {key} is empty")
-                return None
+        upload_url = prepare_result["uploadUrl"]
+        seq_no     = prepare_result["seqNo"]
+        file_id    = prepare_result["fileId"]
 
-        upload_url = prepare_result['uploadUrl']
-        seq_no     = prepare_result['seqNo']
-        file_id    = prepare_result['fileId']
-
-        if os.path.splitext(filepath.name)[1] == '.7z':
-            # Upload 7z file.
-            upload_headers = {
-                'Content-Type': 'application/x-7z-compressed',
-            }
-            resp = requests.put(
-                upload_url, headers=upload_headers, data=filepath.open('rb')
-            )
+        # 设置 Content-Type
+        if filepath.suffix == ".7z":
+            upload_headers = {"Content-Type": "application/x-7z-compressed"}
         else:
-            # Upload text file.
-            resp = requests.put(upload_url, data=filepath.open('rb'))
+            upload_headers = {"Content-Type": "text/plain"}
 
-         #上传结果 0=失败，1=成功
-         resp_result="0"
-         if resp.ok:
-            resp_result="1"
-            logger.info("Upload success")
-         else:
-            resp_result="0"
-            logger.info("Upload failed:", resp.status_code, resp.text)
+        # --------------------------
+        #   使用分块上传大文件
+        # --------------------------
+        CHUNK_SIZE = 1024 * 1024  # 1MB 一块
+        MAX_RETRY  = 3
+        resp       = None
 
-         logger.info('Upload done, reporting status...')
+        for attempt in range(1, MAX_RETRY + 1):
+            try:
+                with open(filepath, "rb") as f:
+                    resp = requests.put(
+                        upload_url,
+                        headers=upload_headers,
+                        data=iter(lambda: f.read(CHUNK_SIZE), b""),
+                        timeout=60,     # 上传超时时间
+                    )
+                if resp.ok:
+                    logger.info(f"Upload success on attempt #{attempt}")
+                    break
+                else:
+                    logger.error(f"Upload failed attempt {attempt}, code={resp.status_code}")
+            except Exception as e:
+                logger.error(f"Upload exception attempt {attempt}: {e}")
 
+        # 上传结果标记
+        resp_result = "1" if (resp and resp.ok) else "0"
+
+        logger.info('Upload done, reporting status...')
+
+        # 上传状态上报
         self._get_or_post_with_auth(
             self._upload_report_url,
             {
-                'seqNo':   str(seq_no),
-                'fileId' : str(file_id),
-                'result' : str(resp_result),
-                'reportTime': long(time.time() * 1000),
+                "seqNo": str(seq_no),
+                "fileId": str(file_id),
+                "result": resp_result,
+                "reportTime": int(time.time() * 1000),
             },
-            'post',
+            "post",
         )
-        logger.info('Report finish')
+        logger.info(f"Report finish, result={resp_result}")
+
 
     def download(
         self,

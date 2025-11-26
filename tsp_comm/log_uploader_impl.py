@@ -170,169 +170,79 @@ class LogUploaderImpl:
 
         return matched
 
-    # -------------------------
-    # 打包日志
-    # -------------------------
-    def pack_zip(self, output_zip, file_list):
-        with zipfile.ZipFile(output_zip, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in file_list:
-                z.write(f, arcname=str(Path(f).relative_to("/")))
-        return output_zip
-
-    def pack_7z_bak(self, out_dir: Path, task: LogUploadTask, file_list):
+    def pack_7z_groups(self, out_dir: Path, task, file_list, num_groups: int = 3):
         """
-        按压缩后文件大小超过30MB自动分包。
-        每个包都是独立的、可单独解压。
+        将文件按大小平均分成 num_groups 组，每组压缩成独立的 7z 文件。
+        返回压缩后的 7z 文件列表。
         """
-
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        # 文件名公共前缀
+        # 获取每个文件大小
+        files_with_size = [(f, os.path.getsize(f)) for f in file_list]
+        # 按文件大小降序排序，方便均衡分组
+        files_with_size.sort(key=lambda x: x[1], reverse=True)
+
+        # 初始化分组
+        groups = [[] for _ in range(num_groups)]
+        groups_sizes = [0] * num_groups
+
+        # 贪心分配文件到组，使每组总大小尽量均衡
+        for f, size in files_with_size:
+            idx = groups_sizes.index(min(groups_sizes))
+            groups[idx].append(f)
+            groups_sizes[idx] += size
+
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        prefix = f"{ts}_QROX_{self._vin}_{task.seq_no}_ADCULog"
+        archive_files = []
 
-        package_index = 1
-        current_files = []
-        output_info = []
-
-        def get_out_file(idx):
-            """生成带序号的压缩包文件名"""
-            if idx == 1 and len(file_list) == 1:
-                return out_dir / f"{prefix}.7z"
-            return out_dir / f"{prefix}_{idx}.7z"
-
-        # 开始生成第一个包
-        current_out_file = get_out_file(package_index)
-
-        # -----------------------------
-        # 启动新压缩包函数
-        # -----------------------------
-        def start_new_package(idx):
-            out_file = get_out_file(idx)
-            if out_file.exists():
-                out_file.unlink()
-            return out_file
-
-        # -----------------------------
-        # 依次将文件添加到压缩包
-        # -----------------------------
-        for f in file_list:
-
-            # 尝试将 f 添加到当前包中
-            current_files.append(f)
-
-            # 重新创建当前7z文件（覆盖写入）
-            if current_out_file.exists():
-                current_out_file.unlink()
-
-            # 压缩当前文件集合
+        # 分别压缩每组
+        for idx, group in enumerate(groups, start=1):
+            if not group:
+                continue
+            archive_name = f"{ts}_QROX_{self._vin}_{task.seq_no}_ADCULog_{idx}.7z"
+            archive_path = out_dir / archive_name
             cmd = [
                 "7zz", "a",
                 "-t7z",
                 "-m0=lzma2",
                 "-mx=5",
                 "-ms=on",
-                str(current_out_file)
-            ] + current_files
+                str(archive_path)
+            ] + [str(Path(f)) for f in group]
 
             subprocess.run(cmd, check=True)
+            archive_files.append(str(archive_path))
 
-            # 查看压缩包大小
-            compressed_size = os.path.getsize(current_out_file)
+        return archive_files
 
-            # -----------------------------
-            # 超过30MB → 移除这个文件，开启新的包
-            # -----------------------------
-            if compressed_size > self.MAX_SIZE:
-                # 还原：先删除这个包
-                current_out_file.unlink()
 
-                # 移除最后这个文件
-                current_files.pop()
-
-                # 重新压缩（去掉最后一个文件）
-                if current_files:
-                    subprocess.run([
-                        "7zz", "a",
-                        "-t7z",
-                        "-m0=lzma2",
-                        "-mx=5",
-                        "-ms=on",
-                        str(current_out_file)
-                    ] + current_files, check=True)
-
-                # 记录这个包
-                size_final = os.path.getsize(current_out_file)
-                output_info.append({
-                    "file": str(current_out_file),
-                    "size_bytes": size_final,
-                    "size_mb": round(size_final / (1024*1024), 3)
-                })
-
-                # 开启新的包
-                package_index += 1
-                current_out_file = start_new_package(package_index)
-                current_files = [f]   # 新包第一个文件
-
-                # 压缩新包
-                subprocess.run([
-                    "7zz", "a",
-                    "-t7z",
-                    "-m0=lzma2",
-                    "-mx=5",
-                    "-ms=on",
-                    str(current_out_file)
-                ] + current_files, check=True)
-
-        # -----------------------------
-        # 处理最后一个包
-        # -----------------------------
-        if current_out_file.exists():
-            size_final = os.path.getsize(current_out_file)
-            output_info.append({
-                "file": str(current_out_file),
-                "size_bytes": size_final,
-                "size_mb": round(size_final / (1024 * 1024), 3)
-            })
-
-        return output_info
-
+    # -------------------------
+    # 打包压缩日志
+    # -------------------------
     def pack_7z(self, out_dir: Path, task: LogUploadTask, file_list):
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
 
+        # 按时间生成文件名
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-
         base_name = f"{ts}_QROX_{self._vin}_{task.seq_no}_ADCULog"
         archive_path = out_dir / f"{base_name}.7z"
 
-        # 直接使用7z自动分卷（每卷30MB）
+        # 使用 7z 进行普通压缩（不分卷）
         cmd = [
             "7zz", "a",
-            "-t7z",
-            "-m0=lzma2",
-            "-mx=5",
-            "-ms=on",
-            f"-v{self.MAX_SIZE}",       # ★ 每卷大小（例：30m）
+            "-t7z",        # 7z 格式
+            "-m0=lzma2",   # LZMA2 算法
+            "-mx=5",       # 压缩强度（5 兼顾速度）
+            "-ms=on",      # solid mode 开启
             str(archive_path)
         ] + [str(Path(f)) for f in file_list]
 
         subprocess.run(cmd, check=True)
 
-        # 检查分卷文件
-        part_files = sorted(out_dir.glob(f"{base_name}.7z.*"))
-
-        # =============== 情况1：无分卷 → 只有一个文件 xxx.7z ===============
-        if len(part_files) == 0:
-            return [archive_path]
-
-        # =============== 情况2：有分卷 → 返回 xxx.7z.001, xxx.7z.002... ===============
-        # 删除空壳 xxx.7z（7z分卷时会生成空的头文件）
-        if archive_path.exists():
-            archive_path.unlink()
-
-        return [str(p) for p in part_files]
+        # 返回单文件路径
+        return [str(archive_path)]
 
     # -------------------------
     # 上层接口
@@ -352,8 +262,10 @@ class LogUploaderImpl:
             logger.info("No logs found.")
             return None
 
-        out_file = self.pack_7z(out_dir, files)
-        logger.info(f"Packed {len(files)} logs → {out_file}")
+        out_file = self.pack_7z_groups(out_dir, files, num_groups=3)
+        # 打印/输出最终压缩文件列表
+        logger.info(f"Exported log files: {out_file}")
+
         return out_file
 
     def upload_logs(self, task: LogUploadTask):
@@ -364,5 +276,12 @@ class LogUploaderImpl:
         logger.info(f"seq_no       ={task.seq_no}")
 
         upload_files = self.export_logs(task,self.OUTPUT_DIR)
+        if not upload_files:
+            logger.info("No files to upload.")
+            return
 
-        self._client.upload(pathlib.Path(upload_files), extra_params={'seqNo': task.seq_no})
+        # 依次上传每个文件
+        for f in upload_files:
+            f_path = pathlib.Path(f)
+            logger.info(f"Uploading file: {f_path}")
+            self._client.upload(f_path, extra_params={'seqNo': task.seq_no})

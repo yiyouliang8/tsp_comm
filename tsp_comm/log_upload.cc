@@ -29,9 +29,10 @@ https://community.rti.com/kb/how-do-i-use-traditional-c-and-modern-c-apis-same-a
 //https://github.com/nlohmann/json
 #include "nlohmann/json.hpp"
 #include "tbox_ctrl/TboxController.h"
+#include "libSysInfo/ISysInfoInterface.h"
 #include <pybind11/pybind11.h>
 #include <pybind11/embed.h>
-#include "libSysInfo/ISysInfoInterface.h"
+namespace py = pybind11;
 /*
 file:///C:/Users/youliang.yi/Desktop/yyl/RTI_Conext_DDS/rti/rti_connext_dds-6.1.2/doc/manuals/connext_dds_professional/code_generator/users_manual/index.htm#code_generator/users_manual/CommandLineArgs.htm#-example3
 
@@ -247,11 +248,31 @@ public:
           :process_fn_(std::move(process_fn)),
             keepalive_ms_(200) {}
 
-            LogUploadManager() : keepalive_ms_(200) {
-                process_fn_ = [this](const LogUploadTask& task) {
-                    return this->process_log_upload_impl(task);
-                };
+        LogUploadManager() : keepalive_ms_(200) {
+            process_fn_ = [this](const LogUploadTask& task) {
+                return this->process_log_upload_impl(task);
+            };
+
+            try {
+                py::gil_scoped_acquire gil;
+
+                // 1️设置 Python 模块路径
+                py::module sys = py::module::import("sys");
+                py::print(sys.attr("path"));
+                // 2️导入 Nuitka 编译生成的 .so 模块
+                // 注意 import 时只用模块名，不带 .so 后缀
+                py::module log_uploader_impl_module = py::module::import("log_uploader_impl");
+
+                // 3️获取 Python 类
+                py_log_uploader_impl_class_ = log_uploader_impl_module.attr("LogUploaderImpl");
+            } catch (const py::error_already_set &e) {
+                LOG(ERROR) << "[C++] Python import/init error: " << e.what();
+                py_log_uploader_impl_class_ = py::none();
+            } catch (...) {
+                LOG(ERROR) << "[C++] Unknown error when importing Python module\n";
+                py_log_uploader_impl_class_ = py::none();
             }
+        }
 
         std::string vectorToASCIIString(const std::vector<char>& data) {
             std::string result;
@@ -279,7 +300,7 @@ public:
             return 0;
         }
      int init(){
-         LOG(INFO) << "begin LogUploadManager Init() Success";
+         LOG(INFO) << "begin LogUploadManager Init() ";
          bInitSuccess_ = false;
          tbox_controller_ = minieye::tbox::TboxController::GetInstance();
          if(!tbox_controller_){
@@ -349,23 +370,23 @@ public:
                    << "com_key_    = " << com_key_ << "\n"
                    << "env_        = " << env_ << "\n"
                    << "region_     = " << region_;
-#if 0
-         downloader_instance_ = py::none();
-         if (py_downloader_class_.is_none()) {
-             LOG(ERROR) << "[C++] py_downloader_class_ invalid — call .\n";
+
+         log_uploader_impl_instance_ = py::none();
+         if (py_log_uploader_impl_class_.is_none()) {
+             LOG(ERROR) << "[C++] py_log_uploader_impl_class_ invalid — call .\n";
              return -1;
          }
          // 创建 Python 类实例
          try {
              py::gil_scoped_acquire gil;
              // 使用位置参数实例化 Python 类
-             downloader_instance_ = py_downloader_class_(vin_, sn_, com_key_, env_);
+             log_uploader_impl_instance_ = py_log_uploader_impl_class_(vin_, sn_, com_key_, env_, region_);
              LOG(INFO) << "[C++] Downloader 实例创建成功";
          } catch (const py::error_already_set& e) {
              LOG(ERROR) << "[C++] Python 初始化失败: " << e.what();
              return -1;
          }
-#endif
+
          bInitSuccess_ = true;
          LOG(INFO) << "LogUploadManager Init() Success";
          return 0;
@@ -408,7 +429,9 @@ public:
         }
         cv_.notify_one();
     }
-
+    bool InitSuccess(){
+        return bInitSuccess_;
+    }
 private:
     void worker_loop() {
         LOG(INFO) << "[LogUploadManager] worker started";
@@ -520,9 +543,8 @@ private:
                 return RegionType::ReservedRange;   // 0x03 ~ 0x3F
         }
     }
-    bool InitSuccess(){
-        return bInitSuccess_;
-    }
+
+
     enum class Env {
         P =1,
         PP=2,
@@ -547,6 +569,8 @@ private:
     std::string      env_;
     std::string      region_;
     std::string      com_key_{128, '\0'};
+    pybind11::object py_log_uploader_impl_class_  = py::none();
+    pybind11::object log_uploader_impl_instance_  = py::none();
 };
 
 // ---------------------------
@@ -626,6 +650,12 @@ public:
 
             log_upload_manager_ = std::make_unique<LogUploadManager>();
             log_upload_manager_->init();
+            while (!log_upload_manager_->InitSuccess()) {
+                LOG(WARNING) << "log_upload_manager_.Init() failed, waiting 120s to retry Init";
+                std::this_thread::sleep_for(std::chrono::seconds(120));
+                log_upload_manager_->init();;
+            }
+
             log_upload_manager_->start();
 
             //------ 5) 设置 Listener ------
