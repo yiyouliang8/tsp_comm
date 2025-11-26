@@ -69,7 +69,6 @@ if(NOT PYBIND11_INCLUDE_DIR)
 endif()
 message(STATUS "Pybind11 include: ${PYBIND11_INCLUDE_DIR}")
 
-
 set(HOST_PYTHON /opt/python3.11-x86_64/bin/python3.11)
 # -----------------------------
 # Nuitka 生成的 Python .so
@@ -77,17 +76,18 @@ set(HOST_PYTHON /opt/python3.11-x86_64/bin/python3.11)
 set(NUITKA_OUTPUT_DIR ${CMAKE_BINARY_DIR}/nuitka_so)
 file(MAKE_DIRECTORY ${NUITKA_OUTPUT_DIR})
 
-
-# 定义生成的 .so 名称
-set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.*.so)
-set(MAP_DOWNLOADER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-aarch64-linux-gnu.so)
-
+# -----------------------------
+# 包含python头文件
+# -----------------------------
+include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
 
 # 自定义命令：先用 Nuitka 生成 .so
 # 需要安装
 # /opt/python3.11-x86_64/bin/python3.11 -m pip install --user nuitka
 # /opt/python3.11-x86_64/bin/python3.11 -m pip install --user  requests
 
+
+##########################################odd_map_config_download compile  begin #####################################################
 # 定义生成的 .so 名称
 set(MAP_DOWNLOADER_SO ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-x86_64-linux-gnu.so)
 set(MAP_DOWNLOADER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-aarch64-linux-gnu.so)
@@ -124,39 +124,15 @@ add_custom_command(
     JOB_POOL nuitka_pool
     COMMENT "Generating Python shared object with Nuitka..."
 )
-add_custom_target(generate_nuitka_so ALL
+add_custom_target(map_config_download_generate_nuitka_so ALL
     DEPENDS ${MAP_DOWNLOADER_SO}
 )
 
 # 使用 shell 命令直接改名
-add_custom_target(rename_nuitka_so ALL
+add_custom_target(rename_map_config_download_nuitka_so ALL
     COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-x86_64-linux-gnu.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
     COMMENT "Renaming Nuitka .so to ARM64 naming"
-    DEPENDS generate_nuitka_so
-)
-
-# -----------------------------
-# 动态库
-# -----------------------------
-include_directories(${PYTHON_INCLUDE_DIR} ${PYBIND11_INCLUDE_DIR})
-add_library(map_config_downloader 
-    SHARED 
-    map_config_file_downloader.cc 
-)
-add_dependencies(map_config_downloader rename_nuitka_so)
-target_link_libraries(map_config_downloader
-    PRIVATE
-    pthread
-    minieye_sysinfo
-    nnmsg
-    ${PYTHON_LIBRARY}
-)
-target_compile_options(map_config_downloader PRIVATE -Wno-attributes)
-
-# 设置 RPATH
-set_target_properties(map_config_downloader PROPERTIES
-    INSTALL_RPATH "$ORIGIN"
-    BUILD_WITH_INSTALL_RPATH TRUE
+    DEPENDS map_config_download_generate_nuitka_so
 )
 
 # -----------------------------
@@ -165,8 +141,10 @@ set_target_properties(map_config_downloader PROPERTIES
 add_executable(odd_blacklist_downloader 
     odd_blacklist_downloader.cc
     logging.h
-    #map_config_file_downloader.cc
+    map_config_file_downloader.cc
 )
+add_dependencies(odd_blacklist_downloader rename_map_config_download_nuitka_so)
+
 #add_dependencies(odd_blacklist_downloader generate_nuitka_so)
 target_link_libraries(odd_blacklist_downloader 
     PRIVATE 
@@ -174,7 +152,6 @@ target_link_libraries(odd_blacklist_downloader
     minieye_sysinfo
     nnmsg
     glog
-    map_config_downloader
     ${PYTHON_LIBRARY}
 )
 
