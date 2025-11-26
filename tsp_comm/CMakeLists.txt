@@ -163,7 +163,7 @@ endif()
 
 
 
-##########################################log_upload begin #####################################################
+##########################################log_upload compile begin #####################################################
 
 # 定义生成的 .so 名称
 set(LOG_UPLOAD_SO ${NUITKA_OUTPUT_DIR}/log_uploader_impl.cpython-311-x86_64-linux-gnu.so)
@@ -307,6 +307,8 @@ link_directories(${DDS_LIB_DIR})
 # -----------------------------
 add_executable(log_uploader
     log_upload.cc
+    log_upload_dds_subscriber_manager.cc
+    log_upload_manager.cc
     ${IDL_GENERATED_SRC}
 )
 

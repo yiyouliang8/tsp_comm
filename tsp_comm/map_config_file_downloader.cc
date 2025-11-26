@@ -1,5 +1,4 @@
 #include "map_config_file_downloader.h"
-#include <glog/logging.h>
 namespace py = pybind11;
 
 MapConfigFileDownloaderWrapper::MapConfigFileDownloaderWrapper()
