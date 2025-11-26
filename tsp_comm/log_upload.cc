@@ -18,7 +18,7 @@ https://community.rti.com/kb/how-do-i-use-traditional-c-and-modern-c-apis-same-a
 #include <functional>
 #include <memory>
 #include <exception>
-#include <glog/logging.h>
+#include "logging.h"
 #include <mutex>
 #include <condition_variable>
 #include <atomic>
@@ -848,16 +848,24 @@ void signal_handler(int /*sig*/) {
 }
 
 int main(int argc, char *argv[]) {
+
+    py::scoped_interpreter guard{};  // Python 初始化
+    // --- Step 1: 初始化 Glog ---
     const std::string app_name = "log_uploader";
-    //const std::string log_dir = "/log/qcraft/";
+    const std::string log_dir = "/log/rox";
     FLAGS_logtostderr     = false;
     FLAGS_alsologtostderr = false;
     FLAGS_log_prefix      = false;
-    FLAGS_max_log_size    = 30;  // 10MB
-    FLAGS_log_dir = "/log/rox/";
-    FLAGS_logbuflevel = -1;
+    //FLAGS_max_log_size    = 10;  // 10MB
     FLAGS_stop_logging_if_full_disk = true;
     google::InitGoogleLogging(app_name.c_str());
+
+    // 单例 sink，注意这里不要调用构造函数
+    auto& sink = glog_python_logging::DailyRollingLogSink::Instance(app_name, log_dir);
+    google::AddLogSink(&sink);
+    // 绑定 Python logging 到 glog
+    LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink.CurrentLogFile();
+
 
     /* Uncomment this to turn on additional logging
     rti::config::Logger::instance().verbosity(rti::config::Verbosity::STATUS_ALL);
@@ -880,6 +888,8 @@ int main(int argc, char *argv[]) {
 
     // 阻塞直到收到 SIGINT 或 SIGTERM
     g_dds_manager->wait_for_shutdown();
+
+    google::RemoveLogSink(&sink);
     google::ShutdownGoogleLogging();
 }
 
