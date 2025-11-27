@@ -1,3 +1,5 @@
+#pragma once
+
 /*  rti dds 库目录  
     export LD_LIBRARY_PATH=$LD_LIBRARY_PATH：/app/qcraft/external/rtidds_j6_rox
 */
@@ -338,7 +340,7 @@ private:
     std::mutex cv_mutex_;
     std::atomic<bool> stop_flag_{false};
     // 类成员变量，替代原来的局部常量
-    const std::string eth06_gateway_ = "172.16.6.16";
+    const std::string eth06_gateway_   = "172.16.6.16";
     const std::string default_gateway_ = "172.16.3.5";
     std::unique_ptr<LogUploadManager> log_upload_manager_;
 

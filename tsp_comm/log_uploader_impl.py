@@ -12,15 +12,6 @@ from pathlib import Path
 from datetime import datetime
 import glog_bridge
 logger = logging.getLogger(__name__)
-from dataclasses import dataclass
-
-@dataclass
-class LogUploadTask:
-    start_time_ms: int
-    end_time_ms: int
-    file_name: str
-    path: str
-    seq_no: str
 
 class LogUploaderImpl:
     def __init__(self, vin: str, sn: str, com_key: str, env: str = 'qa', region: str ='domestic') -> None:
@@ -155,14 +146,16 @@ class LogUploaderImpl:
     # -------------------------
     # 根据 start/end 时间查找需要上传的日志
     # -------------------------
-    def find_logs_by_range(self, start_ms, end_ms):
-        T_start = datetime.utcfromtimestamp(start_ms / 1000)
-        T_end   = datetime.utcfromtimestamp(end_ms / 1000)
+    def find_logs_by_range(self, start_time_ms, end_time_ms):
+        logger.info(f"start_time_ms={start_time_ms}")
+        logger.info(f"end_time_ms  ={end_time_ms}")
+        T_start = datetime.utcfromtimestamp(start_time_ms / 1000)
+        T_end   = datetime.utcfromtimestamp(end_time_ms / 1000)
 
         matched = []
 
         for d in self.LOG_DIRS_QCRAFT + self.LOG_DIRS_MINIEYE + self.LOG_DIRS_BAIDU:
-            module_map = self.find_log_packages(d)
+            module_map = self.find_log_packages(dir_path=d)
             for module, files in module_map.items():
                 for path, ts_start, ts_end in files:
                     if ts_start <= T_end and ts_end >= T_start:
@@ -170,7 +163,7 @@ class LogUploaderImpl:
 
         return matched
 
-    def pack_7z_groups(self, out_dir: Path, task, file_list, num_groups: int = 3):
+    def pack_7z_groups(self, out_dir: Path, seq_no: str, file_list: list, num_groups: int = 3):
         """
         将文件按大小平均分成 num_groups 组，每组压缩成独立的 7z 文件。
         返回压缩后的 7z 文件列表。
@@ -200,7 +193,7 @@ class LogUploaderImpl:
         for idx, group in enumerate(groups, start=1):
             if not group:
                 continue
-            archive_name = f"{ts}_QROX_{self._vin}_{task.seq_no}_ADCULog_{idx}.7z"
+            archive_name = f"{ts}_QROX_{self._vin}_{seq_no}_ADCULog_{idx}.7z"
             archive_path = out_dir / archive_name
             cmd = [
                 "7zz", "a",
@@ -220,13 +213,13 @@ class LogUploaderImpl:
     # -------------------------
     # 打包压缩日志
     # -------------------------
-    def pack_7z(self, out_dir: Path, task: LogUploadTask, file_list):
+    def pack_7z(self, out_dir: Path, seq_no: str, file_list: list):
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
 
         # 按时间生成文件名
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        base_name = f"{ts}_QROX_{self._vin}_{task.seq_no}_ADCULog"
+        base_name = f"{ts}_QROX_{self._vin}_{seq_no}_ADCULog"
         archive_path = out_dir / f"{base_name}.7z"
 
         # 使用 7z 进行普通压缩（不分卷）
@@ -248,34 +241,34 @@ class LogUploaderImpl:
     # 上层接口
     # 输出文件格式：20250826_142206_QROX_HJ4ABBHK2SNXXXXXX_SeqNo_ADCULog
     # -------------------------
-    def export_logs(self, task: LogUploadTask, out_dir: Path):
-        logger.info(f"start_time_ms={task.start_time_ms}")
-        logger.info(f"end_time_ms  ={task.end_time_ms}")
-        logger.info(f"file_name    ={task.file_name}")
-        logger.info(f"path         ={task.path}")
-        logger.info(f"seq_no       ={task.seq_no}")
+    def export_logs(self, start_time_ms: int, end_time_ms: int, file_name: str, path: str,seq_no: str, out_dir: Path):
+        logger.info(f"start_time_ms={start_time_ms}")
+        logger.info(f"end_time_ms  ={end_time_ms}")
+        logger.info(f"file_name    ={file_name}")
+        logger.info(f"path         ={path}")
+        logger.info(f"seq_no       ={seq_no}")
 
         # FIX：必须加 self.
-        files = self.find_logs_by_range(task.start_time_ms, task.end_time_ms)
+        files = self.find_logs_by_range(start_time_ms=start_time_ms, end_time_ms=end_time_ms)
 
         if not files:
             logger.info("No logs found.")
             return None
 
-        out_file = self.pack_7z_groups(out_dir, files, num_groups=3)
+        out_file = self.pack_7z_groups(out_dir=out_dir, seq_no=seq_no, file_list=files, num_groups=3)
         # 打印/输出最终压缩文件列表
         logger.info(f"Exported log files: {out_file}")
 
         return out_file
 
-    def upload_logs(self, task: LogUploadTask):
-        logger.info(f"start_time_ms={task.start_time_ms}")
-        logger.info(f"end_time_ms  ={task.end_time_ms}")
-        logger.info(f"file_name    ={task.file_name}")
-        logger.info(f"path         ={task.path}")
-        logger.info(f"seq_no       ={task.seq_no}")
+    def upload_logs(self, start_time_ms: int, end_time_ms: int, file_name: str, path: str,seq_no: str):
+        logger.info(f"start_time_ms={start_time_ms}")
+        logger.info(f"end_time_ms  ={end_time_ms}")
+        logger.info(f"file_name    ={file_name}")
+        logger.info(f"path         ={path}")
+        logger.info(f"seq_no       ={seq_no}")
 
-        upload_files = self.export_logs(task,self.OUTPUT_DIR)
+        upload_files = self.export_logs(start_time_ms=start_time_ms, end_time_ms=end_time_ms,file_name=file_name, path=path, seq_no=seq_no, out_dir=self.OUTPUT_DIR)
         if not upload_files:
             logger.info("No files to upload.")
             return
@@ -284,4 +277,4 @@ class LogUploaderImpl:
         for f in upload_files:
             f_path = pathlib.Path(f)
             logger.info(f"Uploading file: {f_path}")
-            self._client.upload(f_path, extra_params={'seqNo': task.seq_no})
+            self._client.upload(f_path, extra_params={'seqNo': seq_no})

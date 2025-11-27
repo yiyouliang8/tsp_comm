@@ -1,37 +1,3 @@
-/*  rti dds 库目录  
-    export LD_LIBRARY_PATH=$LD_LIBRARY_PATH：/app/qcraft/external/rtidds_j6_rox
-*/
-
-/*这是C的api接口千万不要和modern C++接口一起混用
-https://community.rti.com/kb/how-do-i-use-traditional-c-and-modern-c-apis-same-application
-*/
-//#include "ndds/ndds_cpp.h"
-#include <dds/dds.hpp>
-//#include "dds/core/QosProvider.hpp"
-#include "dds/core/ddscore.hpp"
-#include "dds/sub/DataReader.hpp"
-#include "dds/sub/find.hpp"
-#include "dds/pub/DataWriter.hpp"
-#include "dds/pub/find.hpp"
-#include "rti/config/Logger.hpp"
-#include "log_upload.hpp"
-#include <functional>
-#include <memory>
-#include <exception>
-#include "logging.h"
-#include <mutex>
-#include <condition_variable>
-#include <atomic>
-#include <optional>
-#include <csignal>
-#include <thread>
-#include <queue>
-//https://github.com/nlohmann/json
-#include "nlohmann/json.hpp"
-#include "tbox_ctrl/TboxController.h"
-#include "libSysInfo/ISysInfoInterface.h"
-#include <pybind11/pybind11.h>
-#include <pybind11/embed.h>
 
 #include "log_upload_dds_subscriber_manager.h"
 namespace py = pybind11;

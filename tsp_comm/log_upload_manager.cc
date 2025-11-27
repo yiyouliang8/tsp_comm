@@ -46,10 +46,32 @@ std::string LogUploadManager::vectorToHexString(const std::vector<char>& data) {
     }
     return oss.str();
 }
+
 int LogUploadManager::process_log_upload_impl(const LogUploadTask& task) {
     LOG(INFO) << "[process_log_upload_impl] processing seqNo=" << task.seq_no;
 
-    //std::this_thread::sleep_for(std::chrono::seconds(2));
+    if (log_uploader_impl_instance_.is_none()) {
+        LOG(ERROR) << "[C++] log_uploader_impl_instance_ invalid" ;
+        return -1;
+    }
+
+    try {
+        // 调用 Python 函数
+        auto result = log_uploader_impl_instance_.attr("upload_logs")(
+            task.start_time_ms,
+            task.end_time_ms,
+            task.file_name,
+            task.path,
+            task.seq_no
+        );
+
+        return 0;   // upload_logs 返回 None，C++ 认为成功
+    }
+    catch (py::error_already_set &e) {
+        LOG(ERROR) << "[C++] Python exception: " << e.what();
+        return -1;
+    }
+
     return 0;
 }
 
