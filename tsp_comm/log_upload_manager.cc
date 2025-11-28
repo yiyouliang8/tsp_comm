@@ -48,32 +48,47 @@ std::string LogUploadManager::vectorToHexString(const std::vector<char>& data) {
 }
 
 int LogUploadManager::process_log_upload_impl(const LogUploadTask& task) {
-    LOG(INFO) << "[process_log_upload_impl] processing seqNo=" << task.seq_no;
+    LOG(INFO) << "[process_log_upload_impl] processing seqNo=" << task.seq_no
+              << " start=" << task.start_time_ms << " end=" << task.end_time_ms;
 
+    // 快速防御
     if (log_uploader_impl_instance_.is_none()) {
-        LOG(ERROR) << "[C++] log_uploader_impl_instance_ invalid" ;
+        LOG(ERROR) << "[C++] log_uploader_impl_instance_ invalid (none)";
         return -1;
     }
+    //LOG(INFO) << "[DEBUG] about to try";
 
+    // 1) 获取 GIL（必须在任何线程里调用 Python 前获取）
+    //LOG(INFO) << "[DEBUG] about to acquire GIL";
+    py::gil_scoped_acquire gil;
+    //LOG(INFO) << "[DEBUG] acquired GIL";
+ 
+    LOG(INFO) << "[process_log_upload_impl] begin call upload_logs";
+
+    // 4) 调用 Python upload_logs（真实调用点）
+    py::object result = py::none();
     try {
-        // 调用 Python 函数
-        auto result = log_uploader_impl_instance_.attr("upload_logs")(
+        result = log_uploader_impl_instance_.attr("upload_logs")(
             task.start_time_ms,
             task.end_time_ms,
             task.file_name,
             task.path,
             task.seq_no
         );
-
-        return 0;   // upload_logs 返回 None，C++ 认为成功
-    }
-    catch (py::error_already_set &e) {
-        LOG(ERROR) << "[C++] Python exception: " << e.what();
+    } catch (const py::error_already_set &e_call) {
+        // 捕获 Python 调用抛出的异常，打印详细 traceback
+        LOG(ERROR) << "[C++] Python exception during upload_logs: " << e_call.what();
+        try {
+            py::object tb = py::module::import("traceback").attr("format_exc")();
+            std::string tb_str = std::string(py::str(tb));
+            LOG(ERROR) << "[C++] Python traceback:\n" << tb_str;
+        } catch (const std::exception &ex) {
+            LOG(ERROR) << "[C++] Failed to fetch Python traceback: " << ex.what();
+        }
         return -1;
     }
-
-    return 0;
 }
+
 
 int LogUploadManager::init(){
     LOG(INFO) << "begin LogUploadManager Init() ";
@@ -172,24 +187,28 @@ LogUploadManager::~LogUploadManager() {
     stop();
 }
 
-void LogUploadManager::start() {
+void LogUploadManager::start_keepalive() {
     std::lock_guard<std::mutex> lk(mutex_);
     if (started_) return;
     stop_flag_.store(false);
-    worker_thread_ = std::thread(&LogUploadManager::worker_loop, this);
-    // ---- 启动 keep-alive 线程 ----
+
     keepalive_thread_ = std::thread(&LogUploadManager::keepalive_loop, this);
     started_ = true;
 }
 
 void LogUploadManager::stop() {
+    // 先通知 worker/主循环退出
     {
         std::lock_guard<std::mutex> lk(mutex_);
         if (!started_) return;
         stop_flag_.store(true);
+        cv_.notify_all();            // 唤醒 worker
     }
-    cv_.notify_all();
-    if (worker_thread_.joinable()) worker_thread_.join();
+
+    {
+        std::lock_guard<std::mutex> lk(mutex_keepalive_);
+        cv_keepalive_.notify_all();
+    }
     if (keepalive_thread_.joinable()) keepalive_thread_.join();
 
     // 任务全部停止后，再关一次
@@ -206,6 +225,8 @@ void LogUploadManager::enqueue(LogUploadTask task) {
         queue_.push(std::move(task));
     }
     cv_.notify_one();
+    cv_keepalive_.notify_one();
+
 }
 
 bool LogUploadManager::InitSuccess(){
@@ -214,6 +235,7 @@ bool LogUploadManager::InitSuccess(){
 
 void LogUploadManager::worker_loop() {
     LOG(INFO) << "[LogUploadManager] worker started";
+    uploading_.store(false);
     while (!stop_flag_.load()) {
         LogUploadTask task;
         {
@@ -230,7 +252,9 @@ void LogUploadManager::worker_loop() {
             queue_.pop();
         }
 
-        LOG(INFO) << "[LogUploadManager] processing seqNo=" << task.seq_no;
+        LOG(INFO) << "[LogUploadManager] processing seqNo        =" << task.seq_no;
+        LOG(INFO) << "[LogUploadManager] processing start_time_ms=" << task.start_time_ms;
+        LOG(INFO) << "[LogUploadManager] processing end_time_ms  =" << task.end_time_ms;
 
         int rc = -1;
         try {
@@ -249,8 +273,11 @@ void LogUploadManager::worker_loop() {
         }
 
         if (no_more_tasks) {
-            uploading_.store(false);  // 所有任务已完成
+            // 唤醒 keepalive 线程进入收尾阶段
+            uploading_.store(false);
+            cv_keepalive_.notify_one();
         }
+
 
         if (rc == 0)
             LOG(INFO) << "[LogUploadManager] upload success seqNo=" << task.seq_no;
@@ -262,31 +289,65 @@ void LogUploadManager::worker_loop() {
 void LogUploadManager::keepalive_loop() {
     LOG(INFO) << "[LogUploadManager] keepalive thread started";
 
-    bool last_state = false;   // 上一次 uploading_ 的值
     while (!stop_flag_.load()) {
-        bool uploading = uploading_.load();
+        std::unique_lock<std::mutex> lk(mutex_keepalive_);
 
-        if (uploading) {
-            // ---- 上传中，周期 keep-alive ----
-            if (tbox_controller_) {
-                try { tbox_controller_->SetTboxWakeupEnabled(true); } catch (...) {}
+        // 等待触发条件
+        cv_keepalive_.wait(lk, [this] {
+            return stop_flag_.load() || uploading_.load() || !queue_.empty();
+        });
+
+        if (stop_flag_.load()) break;
+
+        LOG(INFO) << "[LogUploadManager] keepalive: enter active-mode (periodic true)";
+
+        // ====== 阶段 1：只要任务没结束就周期性发送 true ======
+        while (!stop_flag_.load()) {
+
+            bool active;
+            {
+                std::lock_guard<std::mutex> lk(mutex_);
+                active = uploading_.load() || !queue_.empty();
             }
-            last_state = true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(keepalive_ms_));
-        } else {
-            // ---- 上传已经结束 ----
-            if (last_state) {
-                // 只调用一次 false
+
+            if (active) {
+                // 周期 true
                 if (tbox_controller_) {
-                    try { tbox_controller_->SetTboxWakeupEnabled(false); } catch (...) {}
+                    try { tbox_controller_->SetTboxWakeupEnabled(true); } catch (...) {}
                 }
-                last_state = false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(keepalive_ms_));
+                continue;   // 继续 active 模式
             }
+
+            // ===== 任务全部结束：进入 5 秒延时 keepalive(true) =====
+            LOG(INFO) << "[LogUploadManager] tasks finished, keepalive +5s";
+
+            auto t_end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (std::chrono::steady_clock::now() < t_end && !stop_flag_.load()) {
+                if (tbox_controller_) {
+                    try { tbox_controller_->SetTboxWakeupEnabled(true); } catch (...) {}
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(keepalive_ms_));
+            }
+
+            // ===== 最终发送 false =====
+            LOG(INFO) << "[LogUploadManager] sending final keepalive=false";
+
+            if (tbox_controller_) {
+                try { tbox_controller_->SetTboxWakeupEnabled(false); } catch (...) {}
+            }
+
+            break;  // 等待下一次任务
         }
     }
 
     LOG(INFO) << "[LogUploadManager] keepalive thread exiting";
 }
+
+
+
+
+
 
 
 

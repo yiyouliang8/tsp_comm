@@ -52,13 +52,15 @@ public:
 
     ~LogUploadManager();
 
-    void start();
+    void start_keepalive();
 
     void stop();
 
     void enqueue(LogUploadTask task);
 
     bool InitSuccess();
+
+    void worker_loop();
 
     enum class RegionType : uint8_t {
         Domestic      = 0x00,  // 0
@@ -73,11 +75,7 @@ public:
         QA=3
     };
 private:
-    void worker_loop();
-
     void keepalive_loop();
-
-
 
     RegionType ParseRegionFromVehicleConfig(const std::vector<char>& value); 
 
@@ -86,7 +84,10 @@ private:
     std::condition_variable cv_;
     std::queue<LogUploadTask> queue_;
     std::atomic<bool> stop_flag_{false};
-    std::thread worker_thread_;
+    std::mutex mutex_keepalive_;
+    std::condition_variable cv_keepalive_;
+    //std::atomic<bool> work_pending_{false};
+    //std::thread worker_thread_;
     bool started_{false};
     std::shared_ptr<minieye::tbox::TboxController> tbox_controller_;
     ProcessFn process_fn_;

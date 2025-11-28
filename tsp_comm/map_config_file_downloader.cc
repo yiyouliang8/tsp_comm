@@ -98,6 +98,7 @@ int MapConfigFileDownloaderWrapper::Init() {
 }
 
 void MapConfigFileDownloaderWrapper::start() {
+    py::gil_scoped_acquire gil;
     if (downloader_instance_.is_none()) {
         LOG(ERROR) << "[C++] Downloader instance invalid" ;
         return;

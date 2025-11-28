@@ -7,13 +7,14 @@ std::shared_ptr<DDSSubscriberManager> g_dds_manager = nullptr;
 
 void signal_handler(int /*sig*/) {
     if (g_dds_manager) {
-        g_dds_manager->shutdown();
+        g_dds_manager->stop();
     }
 }
 
 int main(int argc, char *argv[]) {
 
     py::scoped_interpreter guard{};  // Python 初始化
+    //py::initialize_interpreter();   // 手动初始化不自动持有 GIL
     // --- Step 1: 初始化 Glog ---
     const std::string app_name = "log_uploader";
     const std::string log_dir = "/log/rox";
@@ -30,7 +31,7 @@ int main(int argc, char *argv[]) {
     // 绑定 Python logging 到 glog
     LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink.CurrentLogFile();
 
-    /* Uncomment this to turn on additional logging
+    /* Uncomment this to turn on additional logging    
     rti::config::Logger::instance().verbosity(rti::config::Verbosity::STATUS_ALL);
     rti::config::Logger::instance().print_format(rti::config::PrintFormat::VERBOSE_TIMESTAMPED);
     rti::config::Logger::instance().verbosity_by_category(rti::config::LogCategory::ALL_CATEGORIES);
@@ -49,8 +50,11 @@ int main(int argc, char *argv[]) {
     }
     LOG(INFO) << "g_dds_manager->init() success" ;
 
+    g_dds_manager->start_log_upload();
+
+
     // 阻塞直到收到 SIGINT 或 SIGTERM
-    g_dds_manager->wait_for_shutdown();
+    //g_dds_manager->wait_for_shutdown();
 
     google::RemoveLogSink(&sink);
     google::ShutdownGoogleLogging();

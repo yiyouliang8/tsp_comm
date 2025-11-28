@@ -244,20 +244,20 @@ public:
         std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)> cb);
 
 
-    ~DDSSubscriberManager() { shutdown(); }
+    ~DDSSubscriberManager() { 
+        stop(); 
+    }
 
     // -----------------------
     // 初始化 DDS
     // -----------------------
     int init();
 
-    // 阻塞直到 shutdown()
-    void wait_for_shutdown();
-
-    void shutdown();
+    void stop();
 
     void on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& wifi_state);
 
+    void start_log_upload();
 
     void on_loguploadreq_msgs(
         const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& log_upload_req);
@@ -336,9 +336,6 @@ private:
     std::function<void(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState&)> wifi_callback_;
     std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)> log_upload_callback_;
 
-    std::condition_variable cv_;
-    std::mutex cv_mutex_;
-    std::atomic<bool> stop_flag_{false};
     // 类成员变量，替代原来的局部常量
     const std::string eth06_gateway_   = "172.16.6.16";
     const std::string default_gateway_ = "172.16.3.5";

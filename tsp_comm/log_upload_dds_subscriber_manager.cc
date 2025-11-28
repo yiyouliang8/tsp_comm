@@ -1,8 +1,5 @@
 #include "log_upload_dds_subscriber_manager.h"
 
-
-
-
 // -----------------------
 // 设置 topic 回调
 // -----------------------
@@ -17,7 +14,8 @@ void DDSSubscriberManager::set_log_upload_callback(
 }
 
 // -----------------------
-// 初始化 DDS
+// 初始化 DDS-XML Application Creation
+// https://community.rti.com/static/documentation/connext-dds/current/doc/api/connext_dds/api_cpp2/group__XMLAppCreationExampleModule.html
 // -----------------------
 int DDSSubscriberManager::init() {
     try {
@@ -66,8 +64,6 @@ int DDSSubscriberManager::init() {
             log_upload_manager_->init();;
         }
 
-        log_upload_manager_->start();
-
         //------ 5) 设置 Listener ------
         setup_listeners();
 
@@ -83,18 +79,13 @@ int DDSSubscriberManager::init() {
     }
 }
 
-// 阻塞直到 shutdown()
-void DDSSubscriberManager::wait_for_shutdown() {
-    std::unique_lock<std::mutex> lock(cv_mutex_);
-    cv_.wait(lock, [this]() { return stop_flag_.load(); });
+void DDSSubscriberManager::start_log_upload(){
+     log_upload_manager_->start_keepalive();
+     log_upload_manager_->worker_loop();
 }
 
-void DDSSubscriberManager::shutdown() {
-    stop_flag_.store(true);
-    if (log_upload_manager_) {
-        log_upload_manager_->stop();
-    }
-    cv_.notify_all();
+void DDSSubscriberManager::stop(){
+    log_upload_manager_->stop();
 }
 
 void DDSSubscriberManager::on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& wifi_state){
@@ -119,6 +110,7 @@ void DDSSubscriberManager::on_loguploadreq_msgs(
     const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& log_upload_req){
     try {
         const std::string json_str = log_upload_req.IDCU_TspLogUploadReq();
+        LOG(INFO)<<"json_str="<<json_str;
         nlohmann::json j = nlohmann::json::parse(json_str);
         LogUploadTask task;
         task.start_time_ms = j.at("startTime").get<long>();

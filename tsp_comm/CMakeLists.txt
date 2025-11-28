@@ -194,6 +194,7 @@ add_custom_command(
             --follow-import-to=tsp_api_client
             --follow-import-to=glog_bridge
             --nofollow-import-to=numpy
+            --experimental=python-threads
             ${CMAKE_SOURCE_DIR}/log_uploader_impl.py
     DEPENDS
         ${CMAKE_SOURCE_DIR}/log_uploader_impl.py
@@ -302,7 +303,7 @@ link_directories(${DDS_LIB_DIR})
 # -----------------------------
 # 编译 log_upload.cc + DDS 生成代码
 # -----------------------------
-# 生成odd_blacklist_downloader 程序
+# 生成  log_uploader 程序
 # -----------------------------
 # -----------------------------
 add_executable(log_uploader
@@ -318,6 +319,43 @@ add_dependencies(log_uploader
 )
 
 target_link_libraries(log_uploader
+    PRIVATE
+     $<TARGET_OBJECTS:dds_generated>
+    ${DDS_LIB_DIR}/libnddscpp2.so
+    ${DDS_LIB_DIR}/libnddsc.so
+    ${DDS_LIB_DIR}/libnddscore.so
+    ${DDS_LIB_DIR}/libnddsmetp.so
+    ${DDS_LIB_DIR}/libnddstransporttcp.so
+    ${DDS_LIB_DIR}/librtimonitoring.so
+    TboxCtrl
+    minieye_sysinfo
+    nnmsg
+    pthread
+    glog
+    ${PYTHON_LIBRARY}
+)
+
+target_compile_options(log_uploader PRIVATE -Wno-attributes -fpermissive )
+if(TARGET_ARCH STREQUAL "arm64")
+    target_compile_options(log_uploader PRIVATE -fPIE)
+    set_target_properties(log_uploader PROPERTIES LINK_FLAGS "-pie")
+endif()
+
+
+
+
+############################################pub_test#################################################################
+
+add_executable(pub_test
+    pub_test.cc
+    ${IDL_GENERATED_SRC}
+)
+
+add_dependencies(pub_test
+    dds_generated
+)
+
+target_link_libraries(pub_test
     PRIVATE
      $<TARGET_OBJECTS:dds_generated>
     ${DDS_LIB_DIR}/libnddscpp2.so

@@ -112,7 +112,9 @@ class APIClient:
         env="qa"
         vin="ROXTEST0123456786"
         sn="111111"
+        region="demestic"
         '''
+
         self._env = env
         self._region = region;
         logger.info('Current env is %s', self._env)
@@ -160,6 +162,21 @@ class APIClient:
 
         if len(self._key) != 16:
             logging.error('Key length must be 16, this key will not work.')
+        self.CONTENT_TYPE_MAP = {
+            ".7z": "application/x-7z-compressed",
+            ".zip": "application/zip",
+            ".gz": "application/gzip",
+            ".bz2": "application/x-bzip2",
+            ".xz": "application/x-xz",
+
+            ".tar": "application/x-tar",
+            ".tar.gz": "application/gzip",
+            ".tgz": "application/gzip",
+            ".tar.bz2": "application/x-bzip2",
+            ".tbz": "application/x-bzip2",
+            ".tar.xz": "application/x-xz",
+        }
+
 
     def _get_or_post_with_auth(
         self, url: str, body: tp.Dict[str, tp.Any], method: str
@@ -253,7 +270,7 @@ class APIClient:
         return result.get('data', {})
 
     def upload(self, filepath: pathlib.Path, extra_params: tp.Dict[str, str]):
-        logger.error('Uploading %s, params=%s...', filepath, extra_params)
+        logger.info('Uploading %s, params=%s...', filepath, extra_params)
         filename = filepath.name[:50]
 
         prepare_result = self._get_or_post_with_auth(
@@ -268,7 +285,7 @@ class APIClient:
         if not prepare_result or not prepare_result.keys():
             logger.error("[ERROR] _get_or_post_with_auth() 返回空结果")
             return
-
+        logger.info('Prepare result: %s', prepare_result)
         # 校验字段
         for key in ("uploadUrl", "seqNo", "fileId"):
             if not prepare_result.get(key):
@@ -280,10 +297,11 @@ class APIClient:
         file_id    = prepare_result["fileId"]
 
         # 设置 Content-Type
-        if filepath.suffix == ".7z":
-            upload_headers = {"Content-Type": "application/x-7z-compressed"}
-        else:
-            upload_headers = {"Content-Type": "text/plain"}
+        suffix = ''.join(filepath.suffixes).lower()
+        content_type = self.CONTENT_TYPE_MAP.get(suffix, "application/octet-stream")
+        upload_headers = {"Content-Type": content_type}
+        logger.info(f"suffix={suffix}")
+        logger.info(f"upload_headers={upload_headers}")
 
         # --------------------------
         #   使用分块上传大文件
@@ -366,7 +384,7 @@ class APIClient:
                 config_filename,
             )
             return -1, ''
-        
+
         #download_url     = prepare_result['fileDownloadUrl']
         md5              = prepare_result['md5']
         file_data        = prepare_result['fileData']

@@ -56,10 +56,13 @@ class LogUploaderImpl:
         self.RE_MINIEYE = re.compile(r"^(.*)-(\d+)-(\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2})\.log$")
 
         # Baidu: YYYYMMDD_HHMMSS_INFO.log   (start time)
-        self.RE_BAIDU = re.compile(r"^(\d{8}_\d{6})_INFO\.log$")
+        #self.RE_BAIDU = re.compile(r"^(\d{8}_\d{6})_INFO\.log$")
+        self.RE_BAIDU = re.compile(r"^(\d{8}_\d{6})_([A-Z]+)\.log$")
+
+        self.COMPRESS_RETRIES = 3
 
     def parse_qcraft_file(self, fn):
-        m = RE_QCRAFT.match(fn)
+        m = self.RE_QCRAFT.match(fn)
         if not m:
             return None
         module, ts_str = m.groups()
@@ -67,7 +70,7 @@ class LogUploaderImpl:
         return module, ts_start
 
     def parse_minieye_file(self, fn):
-        m = RE_MINIEYE.match(fn)
+        m = self.RE_MINIEYE.match(fn)
         if not m:
             return None
         module, reset, ts_str = m.groups()
@@ -75,7 +78,7 @@ class LogUploaderImpl:
         return module, ts_end
 
     def parse_baidu_file(self, fn):
-        m = RE_BAIDU.match(fn)
+        m = self.RE_BAIDU.match(fn)
         if not m:
             return None
         ts_str = m.group(1)
@@ -147,6 +150,7 @@ class LogUploaderImpl:
     # 根据 start/end 时间查找需要上传的日志
     # -------------------------
     def find_logs_by_range(self, start_time_ms, end_time_ms):
+        logger.info("in find_logs_by_range")
         logger.info(f"start_time_ms={start_time_ms}")
         logger.info(f"end_time_ms  ={end_time_ms}")
         T_start = datetime.utcfromtimestamp(start_time_ms / 1000)
@@ -171,30 +175,48 @@ class LogUploaderImpl:
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        # 获取每个文件大小
-        files_with_size = [(f, os.path.getsize(f)) for f in file_list]
-        # 按文件大小降序排序，方便均衡分组
-        files_with_size.sort(key=lambda x: x[1], reverse=True)
+        # ---------- 预处理文件 ----------
+        valid_files = []
+        for f in file_list:
+            p = Path(f)
+            if not p.exists():
+                logger.error(f"[pack_7z_groups] file not exist: {p}")
+                continue
+            try:
+                size = p.stat().st_size
+            except Exception as e:
+                logger.error(f"[pack_7z_groups] cannot stat file {p}: {e}")
+                continue
+            valid_files.append((p, size))
 
-        # 初始化分组
+        if not valid_files:
+            logger.warning("[pack_7z_groups] No valid source files, nothing to pack.")
+            return []
+
+        # 按大小降序排序：贪心均衡
+        valid_files.sort(key=lambda x: x[1], reverse=True)
+
+        # ---------- 分组 ----------
         groups = [[] for _ in range(num_groups)]
-        groups_sizes = [0] * num_groups
+        sizes = [0] * num_groups
 
-        # 贪心分配文件到组，使每组总大小尽量均衡
-        for f, size in files_with_size:
-            idx = groups_sizes.index(min(groups_sizes))
-            groups[idx].append(f)
-            groups_sizes[idx] += size
+        for p, size in valid_files:
+            idx = sizes.index(min(sizes))
+            groups[idx].append(p)
+            sizes[idx] += size
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         archive_files = []
 
-        # 分别压缩每组
+        # ---------- 压缩 ----------
         for idx, group in enumerate(groups, start=1):
             if not group:
+                logger.info(f"[pack_7z_groups] group {idx} is empty, skip.")
                 continue
+
             archive_name = f"{ts}_QROX_{self._vin}_{seq_no}_ADCULog_{idx}.7z"
             archive_path = out_dir / archive_name
+
             cmd = [
                 "7zz", "a",
                 "-t7z",
@@ -202,13 +224,40 @@ class LogUploaderImpl:
                 "-mx=5",
                 "-ms=on",
                 str(archive_path)
-            ] + [str(Path(f)) for f in group]
+            ] + [str(p) for p in group]
 
-            subprocess.run(cmd, check=True)
-            archive_files.append(str(archive_path))
+            logger.info(f"[pack_7z_groups] Compressing group {idx}:")
+            for p in group:
+                logger.info(f"    {p}")
+
+            attempt = 0
+            while attempt <= self.COMPRESS_RETRIES:
+                try:
+                    attempt += 1
+                    result = subprocess.run(
+                        cmd,
+                        capture_output=True,
+                        text=True
+                    )
+
+                    if result.returncode == 0:
+                        logger.info(f"[pack_7z_groups] group {idx} OK -> {archive_path}")
+                        archive_files.append(str(archive_path))
+                        break
+
+                    logger.error(f"[pack_7z_groups] 7zz failed (attempt {attempt}/{self.COMPRESS_RETRIES+1})")
+
+                except Exception as e:
+                    logger.error(
+                        f"[pack_7z_groups] exception running 7zz "
+                        f"(attempt {attempt}/{self.COMPRESS_RETRIES+1}): {e}"
+                    )
+
+                if attempt > self.COMPRESS_RETRIES:
+                    logger.error(f"[pack_7z_groups] giving up group {idx}, skip.")
+                    break
 
         return archive_files
-
 
     # -------------------------
     # 打包压缩日志
@@ -242,11 +291,10 @@ class LogUploaderImpl:
     # 输出文件格式：20250826_142206_QROX_HJ4ABBHK2SNXXXXXX_SeqNo_ADCULog
     # -------------------------
     def export_logs(self, start_time_ms: int, end_time_ms: int, file_name: str, path: str,seq_no: str, out_dir: Path):
-        logger.info(f"start_time_ms={start_time_ms}")
-        logger.info(f"end_time_ms  ={end_time_ms}")
-        logger.info(f"file_name    ={file_name}")
-        logger.info(f"path         ={path}")
-        logger.info(f"seq_no       ={seq_no}")
+        logger.info("in export_logs")
+        #logger.info(f"start_time_ms={start_time_ms}")
+        #logger.info(f"end_time_ms  ={end_time_ms}")
+        #logger.info(f"seq_no       ={seq_no}")
 
         # FIX：必须加 self.
         files = self.find_logs_by_range(start_time_ms=start_time_ms, end_time_ms=end_time_ms)
@@ -262,11 +310,12 @@ class LogUploaderImpl:
         return out_file
 
     def upload_logs(self, start_time_ms: int, end_time_ms: int, file_name: str, path: str,seq_no: str):
-        logger.info(f"start_time_ms={start_time_ms}")
-        logger.info(f"end_time_ms  ={end_time_ms}")
-        logger.info(f"file_name    ={file_name}")
-        logger.info(f"path         ={path}")
-        logger.info(f"seq_no       ={seq_no}")
+        logger.info("in upload_logs")
+        #logger.info(f"start_time_ms={start_time_ms}")
+        #logger.info(f"end_time_ms  ={end_time_ms}")
+        #logger.info(f"file_name    ={file_name}")
+        #logger.info(f"path         ={path}")
+        #logger.info(f"seq_no       ={seq_no}")
 
         upload_files = self.export_logs(start_time_ms=start_time_ms, end_time_ms=end_time_ms,file_name=file_name, path=path, seq_no=seq_no, out_dir=self.OUTPUT_DIR)
         if not upload_files:
@@ -275,6 +324,6 @@ class LogUploaderImpl:
 
         # 依次上传每个文件
         for f in upload_files:
-            f_path = pathlib.Path(f)
+            f_path = Path(f) 
             logger.info(f"Uploading file: {f_path}")
             self._client.upload(f_path, extra_params={'seqNo': seq_no})
