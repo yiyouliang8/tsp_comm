@@ -13,6 +13,8 @@ import subprocess
 import time
 import typing as tp
 import requests
+from   requests.adapters import HTTPAdapter
+from   urllib3.util.retry import Retry
 from pathlib import Path
 import binascii
 from enum import IntEnum
@@ -59,6 +61,16 @@ def _get_comkey_from_system() -> bytes:
 class APIError(Exception):
     pass
 
+# 自定义适配器，用于设置源 IP
+class SourceIpAdapter(HTTPAdapter):
+    def __init__(self, source_ip, *args, **kwargs):
+        self.source_ip = source_ip
+        super().__init__(*args, **kwargs)
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs['source_address'] = (self.source_ip, 0)  # 设置源 IP 地址
+        return super().init_poolmanager(*args, **kwargs)
+
 
 class APIClient:
     def __init__(
@@ -68,7 +80,7 @@ class APIClient:
         sn: str,
         env: str = 'qa',
         key: bytes = b'',
-        region: str ='demestic' ,
+        region: str ='domestic' ,
         debug_mode: bool = False,
     ):
         """
@@ -108,57 +120,32 @@ class APIClient:
         # Whether the request time is invalid.
         self._request_time_invalid = False
 
+        self.wifi_ip = "172.16.6.7"
+        self.wifi_available = False
         '''
         env="qa"
         vin="ROXTEST0123456786"
         sn="111111"
-        region="demestic"
+        #region="domestic"
+        region="domestic"
         '''
-
         self._env = env
         self._region = region;
         logger.info('Current env is %s', self._env)
         logger.info('Current region is %s', self._region)
 
-        if self._env == 'p':
-            if self._region == 'domestic':
-                self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',   'adcu')
-                self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',    'adcu')
-                self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu', 'adcu')
-                self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu',  'adcu')
-            else:
-                self._upload_prepare_url   = self._upload_foreign_p_prepare_url
-                self._upload_report_url    = self._upload_foreign_p_report_url
-                self._download_prepare_url = ""
-                self._download_report_url  = ""
-        elif self._env == 'pp':
-            if self._region == 'demestic':
-                self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',   'pp-adcu')
-                self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',    'pp-adcu')
-                self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu', 'pp-adcu')
-                self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu',  'pp-adcu')
-            else :
-                logging.info('foreign region without pp env pass')
-                self._upload_prepare_url   = " "
-                self._upload_report_url    = " "
-                self._download_prepare_url = " "
-                self._download_report_url  = " "
-                pass
-        elif self._env == 'qa':
-            if self._region == 'demestic':
-                self._upload_prepare_url   = self._upload_domestic_prepare_url 
-                self._upload_report_url    = self._upload_domestic_report_url
-                self._download_prepare_url = self._download_domestic_prepare_url
-                self._download_report_url  = self._download_domestic_report_url
-            else:
-                self._upload_prepare_url   = self._upload_foreign_qa_prepare_url
-                self._upload_report_url    = self._upload_foreign_qa_report_url
-                self._download_prepare_url = ""
-                self._download_report_url  = ""
+        self.adapter = SourceIpAdapter(self.wifi_ip)
+
         self._vin = vin
         self._sn  = sn
         self._key = key
         self._debug_mode = debug_mode
+
+        # 初始化URL
+        self._init_urls()
+        
+        # 创建适配器
+        self._create_adapters()
 
         if len(self._key) != 16:
             logging.error('Key length must be 16, this key will not work.')
@@ -177,6 +164,122 @@ class APIClient:
             ".tar.xz": "application/x-xz",
         }
 
+    def _create_adapters(self):
+        """创建HTTP适配器（包含重试策略）"""
+        # 配置重试策略
+        self.retry_strategy = Retry(
+            total=3,  # 总共重试3次
+            backoff_factor=1,  # 退避因子：1, 2, 4秒
+            status_forcelist=[
+                429,  # Too Many Requests
+                500,  # Internal Server Error
+                502,  # Bad Gateway
+                503,  # Service Unavailable
+                504,  # Gateway Timeout
+                408,  # Request Timeout
+            ],
+            allowed_methods=[
+                "HEAD",
+                "GET",
+                "POST",
+                "PUT",
+                "DELETE",
+                "OPTIONS",
+                "TRACE"
+            ],
+            raise_on_status=False,  # 不抛出状态码异常，继续重试
+        )
+        
+        # 为普通请求创建带重试的适配器
+        self.retry_adapter = HTTPAdapter(
+            max_retries=self.retry_strategy,
+            pool_connections=10,
+            pool_maxsize=10,
+            pool_block=False,
+        )
+        
+        # 为WiFi请求创建带源IP和重试的适配器
+        self.wifi_retry_adapter = SourceIpAdapter(
+            source_ip=self.wifi_ip,
+            max_retries=self.retry_strategy,
+            pool_connections=10,
+            pool_maxsize=10,
+            pool_block=False,
+        )
+
+    def _init_urls(self):
+        """初始化不同环境和区域的URL"""
+        # 基础URL
+        self._upload_domestic_prepare_url   = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
+        self._upload_domestic_report_url    = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report'
+        self._download_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/get'
+        self._download_domestic_report_url  = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/upload/status'
+
+        self._upload_foreign_qa_prepare_url = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
+        self._upload_foreign_qa_report_url  = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report'
+        self._upload_foreign_p_prepare_url  = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/upload/url/get'
+        self._upload_foreign_p_report_url   = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/collection/end/report'
+
+        # 根据环境和区域设置URL
+        env = self._env
+        region = self._region
+        
+        if env == 'p':
+            if region == 'domestic':
+                domain = 'adcu'
+            else:
+                self._upload_prepare_url = self._upload_foreign_p_prepare_url
+                self._upload_report_url = self._upload_foreign_p_report_url
+                self._download_prepare_url = ""
+                self._download_report_url = ""
+                return
+        elif env == 'pp':
+            if region == 'domestic':
+                domain = 'pp-adcu'
+            else:
+                # foreign region without pp env
+                self._upload_prepare_url = ""
+                self._upload_report_url = ""
+                self._download_prepare_url = ""
+                self._download_report_url = ""
+                return
+        elif env == 'qa':
+            if region == 'domestic':
+                domain = 'qa-adcu'
+            else:
+                self._upload_prepare_url = self._upload_foreign_qa_prepare_url
+                self._upload_report_url = self._upload_foreign_qa_report_url
+                self._download_prepare_url = ""
+                self._download_report_url = ""
+                return
+        
+        # 为domestic环境设置URL
+        if region == 'domestic':
+            self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',  domain)
+            self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',   domain)
+            self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu',domain)
+            self._download_report_url  = self._download_domestic_report_url.replace('qa-adcu', domain)
+
+    def _create_session(self, use_wifi: bool = False):
+        """创建并配置Session"""
+        session = requests.Session()
+
+        if use_wifi and self.wifi_available:
+            # 使用带源IP和重试的适配器
+            session.mount('http://',  self.wifi_retry_adapter)
+            session.mount('https://', self.wifi_retry_adapter)
+        else:
+            # 使用普通重试适配器
+            session.mount('http://',  self.retry_adapter)
+            session.mount('https://', self.retry_adapter)
+
+        # 设置通用超时
+        session.timeout = (30, 60)  # (connect_timeout, read_timeout)
+
+        return session
+
+    def set_wifi_status(self, wifi_available: bool):
+        self.wifi_available = wifi_available
 
     def _get_or_post_with_auth(
         self, url: str, body: tp.Dict[str, tp.Any], method: str
@@ -193,7 +296,11 @@ class APIClient:
             'sn': self._sn,
             'timestamp': timestamp,
             'nonce': nonce,
+
         }
+
+        if self._region != 'domestic':
+            headers.update({'x-timezone': "Asia/Shanghai"})
 
         extra_params = {
             'timestamp': timestamp,
@@ -233,22 +340,40 @@ class APIClient:
                     'sign': sign,
                 }
             )
+
         resp   = None
         result = {}
+        # 判断是否需要使用wifi
+        use_wifi = (self._region != 'domestic' and self.wifi_available)
+
+        logger.info('wifi_available=%s', self.wifi_available)
+        logger.info('region        =%s', self._region)
         try:
+            session = self._create_session(use_wifi)
+            # 记录重试相关信息
+            logger.info(f'Making {method.upper()} request to {url} (use_wifi={use_wifi}, retries={self.retry_strategy.total})')
+
             if method == 'get':
                 logger.debug('GET from %s, header=%s, params=%s', url, headers, content)
-                resp = requests.get(url, headers=headers, params=content)
+                resp = session.get(url, headers=headers, params=content)
             elif method == 'post':
                 logger.debug('POST to %s, header=%s, body=%s', url, headers, content)
-                resp = requests.post(url, headers=headers, data=content)
+                resp = session.post(url, headers=headers, data=content)
             else:
                 logger.error(f'Not supported method: {method}')
                 return None
             resp.raise_for_status()
+        except requests.exceptions.RetryError as e:
+            self._last_request_failure = True
+            logger.error(f'Request failed after all retries: {e}')
+            return None
+        except requests.exceptions.RequestException as e:
+            self._last_request_failure = True
+            logger.error(f'Request error: {e}')
+            return None
         except Exception as e:
             self._last_request_failure = True
-            logging.error(f'API error: {e}')
+            logger.error(f'Unexpected error: {e}')
             return None
 
         if resp is not None:
@@ -269,10 +394,43 @@ class APIClient:
             self._request_time_invalid = False
         return result.get('data', {})
 
+    def _upload_file_with_retry(self, upload_url, upload_headers, filepath, chunk_size=1024*1024):
+        # 判断是否需要使用wifi
+        use_wifi = (self._region != 'domestic' and self.wifi_available)
+
+        logger.info('wifi_available=%s', self.wifi_available)
+        logger.info('region        =%s', self._region)
+        try:
+            """使用requests自带重试机制上传文件"""
+            # 创建专门用于上传的session，配置重试策略
+            upload_session = self._create_session(use_wifi)
+            with open(filepath, "rb") as f:
+                # 使用requests自带的重试机制进行上传
+                resp = upload_session.put(
+                    upload_url,
+                    #headers=upload_headers,
+                    #data=iter(lambda: f.read(chunk_size), b""),
+                    data=f,
+                    timeout=(30, 300),  # 上传文件设置更长的超时时间
+                )
+            if resp.ok:
+                logger.info(f"Upload successful")
+                return resp
+            else:
+                logger.error(f"Upload failed with status code: {resp.status_code}")
+                return resp
+
+        except requests.exceptions.RetryError as e:
+            logger.error(f"Upload failed after all retries: {e}")
+            return None
+        except Exception as e:
+            logger.error(f"Upload exception: {e}")
+            return None
+
     def upload(self, filepath: pathlib.Path, extra_params: tp.Dict[str, str]):
         logger.info('Uploading %s, params=%s...', filepath, extra_params)
         filename = filepath.name[:50]
-
+        logger.info('in upload wifi_available=%s', self.wifi_available)
         prepare_result = self._get_or_post_with_auth(
             self._upload_prepare_url,
             {
@@ -299,34 +457,21 @@ class APIClient:
         # 设置 Content-Type
         suffix = ''.join(filepath.suffixes).lower()
         content_type = self.CONTENT_TYPE_MAP.get(suffix, "application/octet-stream")
-        upload_headers = {"Content-Type": content_type}
+        upload_headers = {"Content-Type": content_type, }
+        file_size = os.path.getsize(filepath)
+        #upload_headers.update({'Content-Length': str(file_size)})
+
+        #if self._region != 'domestic':
+        #    upload_headers.update({'x-timezone': "Asia/Shanghai"})
         logger.info(f"suffix={suffix}")
         logger.info(f"upload_headers={upload_headers}")
 
-        # --------------------------
-        #   使用分块上传大文件
-        # --------------------------
-        CHUNK_SIZE = 1024 * 1024  # 1MB 一块
-        MAX_RETRY  = 3
         resp       = None
+        # 判断是否需要使用wifi
+        use_wifi = (self._region != 'domestic' and self.wifi_available)
 
-        for attempt in range(1, MAX_RETRY + 1):
-            try:
-                with open(filepath, "rb") as f:
-                    resp = requests.put(
-                        upload_url,
-                        headers=upload_headers,
-                        data=iter(lambda: f.read(CHUNK_SIZE), b""),
-                        timeout=60,     # 上传超时时间
-                    )
-                if resp.ok:
-                    logger.info(f"Upload success on attempt #{attempt}")
-                    break
-                else:
-                    logger.error(f"Upload failed attempt {attempt}, code={resp.status_code}")
-            except Exception as e:
-                logger.error(f"Upload exception attempt {attempt}: {e}")
-
+        logger.info("Starting file upload with built-in retry mechanism...")
+        resp = self._upload_file_with_retry(upload_url, upload_headers, filepath)
         # 上传结果标记
         resp_result = "1" if (resp and resp.ok) else "0"
 
@@ -344,7 +489,6 @@ class APIClient:
             "post",
         )
         logger.info(f"Report finish, result={resp_result}")
-
 
     def download(
         self,

@@ -190,11 +190,16 @@ add_custom_command(
             --include-package=email
             --include-package=email.mime
             --include-package=socket
-            #--include-data-file=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/certifi/cacert.pem=certifi/cacert.pem
+            #--include-package=pytz
+            #--include-package-data=pytz=zoneinfo
+            #--include-data-dir=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/pytz/zoneinfo=zoneinfo
+            --include-data-files=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/certifi/cacert.pem=certifi/cacert.pem
+            #--plugin-enable=pylint-warnings
             --follow-import-to=tsp_api_client
             --follow-import-to=glog_bridge
+            #--follow-import-to=pytz
             --nofollow-import-to=numpy
-            --experimental=python-threads
+            #--experimental=python-threads
             ${CMAKE_SOURCE_DIR}/log_uploader_impl.py
     DEPENDS
         ${CMAKE_SOURCE_DIR}/log_uploader_impl.py

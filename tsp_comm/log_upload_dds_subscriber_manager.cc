@@ -89,20 +89,21 @@ void DDSSubscriberManager::stop(){
 }
 
 void DDSSubscriberManager::on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& wifi_state){
-    std::string current_gw = get_current_default_gateway();
+    //std::string current_gw = get_current_default_gateway();
     bool connected = false;
     auto val = wifi_state.IDCU_WifiCnctSts();
     if( val == IDCU_ADCU::WIFI::WifiStateMsgs::IDCU_WifiCnctSts::VDC_Wifi_Connected 
         ||  val == IDCU_ADCU::WIFI::WifiStateMsgs::IDCU_WifiCnctSts::Other_Wifi_Connected 
-    ){
-        connected = true;
-    }
-
-    std::string target_gw = connected ? eth06_gateway_ : default_gateway_;
-    if (current_gw != target_gw) {
-        std::string cmd = "ip route replace default via " + target_gw;
-        LOG(INFO) << "Switching default gateway -> " << target_gw;
-        system(cmd.c_str());
+    )
+    {
+        LOG(INFO)<<"wifi_state="<<static_cast<int>(val);
+        if (log_upload_manager_) {
+            log_upload_manager_->set_wifi_status(true);
+        }
+    }else{
+        if (log_upload_manager_) {
+            log_upload_manager_->set_wifi_status(false);
+        }
     }
 }
 

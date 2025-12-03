@@ -62,6 +62,10 @@ public:
 
     void worker_loop();
 
+    std::string timestampToReadable(long long timestamp_ms);
+    
+	void set_wifi_status(bool wifi_available);
+
     enum class RegionType : uint8_t {
         Domestic      = 0x00,  // 0
         MiddleEast    = 0x01,  // 1
@@ -103,4 +107,5 @@ private:
     std::string      com_key_{128, '\0'};
     pybind11::object py_log_uploader_impl_class_  = py::none();
     pybind11::object log_uploader_impl_instance_  = py::none();
+    bool comm_by_wifi = false;
 };

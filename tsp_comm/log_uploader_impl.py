@@ -8,6 +8,8 @@ from tsp_api_client import APIClient
 import builtins
 import re
 import zipfile
+#import pytz
+from datetime import timezone, timedelta
 from pathlib import Path
 from datetime import datetime
 import glog_bridge
@@ -61,6 +63,11 @@ class LogUploaderImpl:
 
         self.COMPRESS_RETRIES = 3
 
+        #self.local_tz = pytz.timezone("Asia/Shanghai")
+
+    def set_wifi_status(self, wifi_available: bool):
+        self._client.set_wifi_status(wifi_available);
+        
     def parse_qcraft_file(self, fn):
         m = self.RE_QCRAFT.match(fn)
         if not m:
@@ -132,7 +139,6 @@ class LogUploaderImpl:
                         ts_end = next_start
                     else:
                         ts_end = datetime.max
-
                 # Minieye：ts_end 已有 → 设置 ts_start = prev.ts_end
                 else:
                     if i == 0:
@@ -141,6 +147,9 @@ class LogUploaderImpl:
                         ts_start = fixed[-1][2]
 
                 fixed.append((path, ts_start, ts_end))
+                logger.info(f"path    ={path}")
+                logger.info(f"ts_start={ts_start}")
+                logger.info(f"ts_end  ={ts_end}")
 
             modules[module] = fixed
 
@@ -149,12 +158,14 @@ class LogUploaderImpl:
     # -------------------------
     # 根据 start/end 时间查找需要上传的日志
     # -------------------------
-    def find_logs_by_range(self, start_time_ms, end_time_ms):
+    def find_logs_by_range(self, start_time_ms: int, end_time_ms: int):
         logger.info("in find_logs_by_range")
-        logger.info(f"start_time_ms={start_time_ms}")
-        logger.info(f"end_time_ms  ={end_time_ms}")
-        T_start = datetime.utcfromtimestamp(start_time_ms / 1000)
-        T_end   = datetime.utcfromtimestamp(end_time_ms / 1000)
+
+        start_time_local = datetime.fromtimestamp(start_time_ms / 1000)
+        end_time_local   = datetime.fromtimestamp(end_time_ms   / 1000)
+
+        logger.info(f"start_time_local={start_time_local}")
+        logger.info(f"end_time_local  ={end_time_local}")
 
         matched = []
 
@@ -162,7 +173,12 @@ class LogUploaderImpl:
             module_map = self.find_log_packages(dir_path=d)
             for module, files in module_map.items():
                 for path, ts_start, ts_end in files:
-                    if ts_start <= T_end and ts_end >= T_start:
+                    logger.info(f"find_logs_by_range path    ={path}")
+                    logger.info(f"find_logs_by_range ts_start={ts_start}")
+                    logger.info(f"find_logs_by_range ts_end  ={ts_end}")
+                    if ts_start is None or ts_end is None:
+                        continue  # 如果时间无效，跳过该文件
+                    if ts_start <= end_time_local and ts_end >= start_time_local:
                         matched.append(path)
 
         return matched
