@@ -41,8 +41,8 @@ int main(int argc, char* argv[]) {
     downloader.Init();
 
     while (!downloader.InitSuccess() && gKeep_running) {
-        LOG(WARNING) << "downloader.Init() failed, waiting 120s to retry Init";
-        std::this_thread::sleep_for(std::chrono::seconds(120));
+        LOG(WARNING) << "downloader.Init() failed, waiting 30s to retry Init";
+        std::this_thread::sleep_for(std::chrono::seconds(30));
         downloader.Init();
     }
 

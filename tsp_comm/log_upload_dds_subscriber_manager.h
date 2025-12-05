@@ -49,9 +49,9 @@ class ReaderListener
 {
 public:
     explicit ReaderListener(CALLBACK_FN cb, bool thread_safe = false)
-        : callback_(std::move(cb)), use_lock_(thread_safe) 
+        : callback_(std::move(cb)), use_lock_(thread_safe),async_executor_(nullptr)
     {
-        last_status_log_time_ = std::chrono::steady_clock::now();
+        //last_status_log_time_ = std::chrono::steady_clock::now();
     }
 
     // 使用异步队列（自行提供线程执行环境）
@@ -66,22 +66,34 @@ protected:
     void on_data_available(dds::sub::DataReader<T>& reader) override 
     {
         try {
+            // ---- 1) 快速 take 样本 ----
             dds::sub::LoanedSamples<T> samples = reader.take();
 
-            for (const auto& sample : samples) {
-                if (!sample.info().valid()) {
-                    continue;
-                }
+            // ---- 2) 将有效样本拷贝到独立 vector ----
+            //      避免 sample.data() 在 LoanedSamples 生命周期结束后失效
+            std::vector<T> local_copies;
+            local_copies.reserve(samples.length());
 
-                if (async_executor_) {
-                    // 异步回调版本
-                    auto self = this->shared_from_this();
-                    async_executor_([self, data = sample.data()] {
-                        self->SafeCallback(data);
-                    });
-                } else {
-                    // 直接调用（可选加锁）
-                    SafeCallback(sample.data());
+            for (const auto& sample : samples) {
+                if (!sample.info().valid()) continue;
+                local_copies.push_back(sample.data());  // 拷贝数据（最安全）
+            }
+
+            // ---- 3) 异步处理 ----
+            if (async_executor_) {
+                auto self = this->shared_from_this();
+
+                // 必须 move local_copies，否则会被销毁
+                async_executor_([self, data_vec = std::move(local_copies)]() mutable {
+                    for (auto& d : data_vec) {
+                        self->SafeCallback(d);
+                    }
+                });
+            }
+            else {
+                // ---- 4) 同步处理（仍然用本地副本） ----
+                for (const auto& d : local_copies) {
+                    SafeCallback(d);
                 }
             }
 
@@ -93,6 +105,7 @@ protected:
             LOG(ERROR) << "[DDS ERROR] Unknown exception in on_data_available.";
         }
     }
+
 
     /*------------------------------------------
      *         QoS 不兼容
@@ -154,13 +167,21 @@ private:
     {
         try {
             if (use_lock_) {
-                std::lock_guard<std::mutex> lk(cb_mutex_);
-                callback_(data);
+                // 只在锁内做最小工作：拷贝 callback 对象（轻量）
+                std::function<void(const T&)> cb_copy;
+                {
+                    std::lock_guard<std::mutex> lk(cb_mutex_);
+                    cb_copy = callback_;
+                }
+                // 在不持锁的情况下调用用户回调
+                if (cb_copy) cb_copy(data);
             } else {
                 callback_(data);
             }
         } catch (const std::exception& e) {
             LOG(ERROR) << "[DDS ERROR] Exception inside callback: " << e.what();
+        } catch (...) {
+            LOG(ERROR) << "[DDS ERROR] Unknown exception inside callback";
         }
     }
 
@@ -194,7 +215,7 @@ private:
     CALLBACK_FN callback_;
     bool use_lock_{false};
     std::mutex cb_mutex_;
-    std::function<void(std::function<void()>)> async_executor_;
+    std::function<void(std::function<void()>)> async_executor_ = nullptr;
 
     std::chrono::steady_clock::time_point last_status_log_time_;
 

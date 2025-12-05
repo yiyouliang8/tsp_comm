@@ -59,8 +59,8 @@ int DDSSubscriberManager::init() {
         log_upload_manager_ = std::make_unique<LogUploadManager>();
         log_upload_manager_->init();
         while (!log_upload_manager_->InitSuccess()) {
-            LOG(WARNING) << "log_upload_manager_.Init() failed, waiting 120s to retry Init";
-            std::this_thread::sleep_for(std::chrono::seconds(120));
+            LOG(WARNING) << "log_upload_manager_.Init() failed, waiting 30s to retry Init";
+            std::this_thread::sleep_for(std::chrono::seconds(30));
             log_upload_manager_->init();;
         }
 
@@ -144,7 +144,7 @@ void DDSSubscriberManager::setup_listeners() {
                            std::function<void(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState&)>>>(
             [this](const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& data){
                 this->on_wifistate_msgs(data);
-            }, true);
+            }, false);
 
         wifi_reader_.value().set_listener(wifi_listener_, mask);
     }
@@ -156,7 +156,7 @@ void DDSSubscriberManager::setup_listeners() {
                            std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)>>>(
             [this](const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& data){
                 this->on_loguploadreq_msgs(data);
-            }, true);
+            }, false);
 
         log_upload_reader_.value().set_listener(log_listener_, mask);
     }

@@ -342,5 +342,8 @@ class LogUploaderImpl:
         # 依次上传每个文件
         for f in upload_files:
             f_path = Path(f) 
-            logger.info(f"Uploading file: {f_path}")
+            logger.info(f"begain Uploading file: {f_path}")
             self._client.upload(f_path, extra_params={'seqNo': seq_no})
+            if os.path.exists(f_path) and os.access(f_path, os.W_OK):
+                os.remove(f_path)
+            logger.info(f"end Uploading file: {f_path}")
