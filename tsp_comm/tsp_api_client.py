@@ -91,7 +91,7 @@ class APIClient:
         """
         # Urls which used to upload files to tsp server.
         self._upload_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
-        self._upload_domestic_report_url = (
+        self._upload_domestic_report_url  = (
             'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report' # other return abandon
         )
         # Urls which used to download files from tsp server.
@@ -126,9 +126,11 @@ class APIClient:
         env="qa"
         vin="ROXTEST0123456786"
         sn="111111"
+        '''
+
         #region="domestic"
         region="domestic"
-        '''
+
         self._env = env
         self._region = region;
         logger.info('Current env is %s', self._env)
@@ -223,7 +225,7 @@ class APIClient:
         # 根据环境和区域设置URL
         env = self._env
         region = self._region
-        
+
         if env == 'p':
             if region == 'domestic':
                 domain = 'adcu'
@@ -252,7 +254,7 @@ class APIClient:
                 self._download_prepare_url = ""
                 self._download_report_url = ""
                 return
-        
+
         # 为domestic环境设置URL
         if region == 'domestic':
             self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',  domain)
@@ -488,6 +490,8 @@ class APIClient:
             },
             "post",
         )
+        if os.path.exists(filepath) and os.access(filepath, os.W_OK):
+            os.remove(filepath)
         logger.info(f"Report finish, result={resp_result}")
 
     def download(

@@ -55,7 +55,7 @@ class LogUploaderImpl:
         self.RE_QCRAFT = re.compile(r"^(.*)_(\d{8}_\d{6})\.log$")
 
         # Minieye: module-reset-YYYY_MM_DD_HH_MM_SS.log   (end time)
-        self.RE_MINIEYE = re.compile(r"^(.*)-(\d+)-(\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2})\.log$")
+        self.RE_MINIEYE = re.compile(r"^(.*)-(\d+)-(\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2})\.Log$")
 
         # Baidu: YYYYMMDD_HHMMSS_INFO.log   (start time)
         #self.RE_BAIDU = re.compile(r"^(\d{8}_\d{6})_INFO\.log$")
@@ -67,7 +67,7 @@ class LogUploaderImpl:
 
     def set_wifi_status(self, wifi_available: bool):
         self._client.set_wifi_status(wifi_available);
-        
+
     def parse_qcraft_file(self, fn):
         m = self.RE_QCRAFT.match(fn)
         if not m:
@@ -147,9 +147,9 @@ class LogUploaderImpl:
                         ts_start = fixed[-1][2]
 
                 fixed.append((path, ts_start, ts_end))
-                logger.info(f"path    ={path}")
-                logger.info(f"ts_start={ts_start}")
-                logger.info(f"ts_end  ={ts_end}")
+                #logger.info(f"path    ={path}")
+                #logger.info(f"ts_start={ts_start}")
+                #logger.info(f"ts_end  ={ts_end}")
 
             modules[module] = fixed
 
@@ -180,6 +180,7 @@ class LogUploaderImpl:
                         continue  # 如果时间无效，跳过该文件
                     if ts_start <= end_time_local and ts_end >= start_time_local:
                         matched.append(path)
+                        logger.info(f"find_logs_by_range matched path    ={path}")
 
         return matched
 
