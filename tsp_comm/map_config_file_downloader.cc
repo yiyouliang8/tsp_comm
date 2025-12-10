@@ -70,13 +70,27 @@ int MapConfigFileDownloaderWrapper::Init() {
         LOG(ERROR) << "GetCommunicationToken failed\n"; 
         return -1; 
     }
-    
+
     //valid_utc 过期判断
     com_key_ = vectorToHexString(value);
-    LOG(INFO) << "vin_    = " << vin_ << "\n"
-              << "sn_     = " << sn_ << "\n"
-              << "com_key_= " << com_key_ << "\n"
-              << "env_    = " << env_ ;
+
+    memset(value.data(), 0, value.size());
+    iRet = mInterface->GetVehicleConfiguration(value);
+    if (iRet != 0) { 
+        LOG(ERROR) << "GetVehicleConfiguration failed\n"; 
+        return -1; 
+    }
+    LOG(INFO)<<"mInterface->GetVehicleConfiguration value = "<<vectorToASCIIString(value);
+
+    RegionType sales_region = ParseRegionFromVehicleConfig(value);
+    region_ = (sales_region == RegionType::Domestic) ? "domestic" :"foreign";
+
+    LOG(INFO) << "vin_        = " << vin_ << "\n"
+              << "sn_         = " << sn_ << "\n"
+              << "com_key_    = " << com_key_ << "\n"
+              << "env_        = " << env_ << "\n"
+              << "region_     = " << region_;
+
 
     if (py_downloader_class_.is_none()) {
         LOG(ERROR) << "[C++] py_downloader_class_ invalid — call .\n";
@@ -86,7 +100,7 @@ int MapConfigFileDownloaderWrapper::Init() {
     try {
         py::gil_scoped_acquire gil;
         // 使用位置参数实例化 Python 类
-        downloader_instance_ = py_downloader_class_(vin_, sn_, com_key_, env_);
+        downloader_instance_ = py_downloader_class_(vin_, sn_, com_key_, env_, region_);
         LOG(INFO) << "[C++] Downloader 实例创建成功";
     } catch (const py::error_already_set& e) {
         LOG(ERROR) << "[C++] Python 初始化失败: " << e.what();
@@ -96,6 +110,33 @@ int MapConfigFileDownloaderWrapper::Init() {
     LOG(INFO) << "MapConfigFileDownloaderWrapper Init() Success";
     return 0;
 }
+
+MapConfigFileDownloaderWrapper::RegionType MapConfigFileDownloaderWrapper::ParseRegionFromVehicleConfig(const std::vector<char>& value) {
+    // 必须先检查长度
+    if (value.size() < 2) {
+        LOG(ERROR) << "RegionType::Invalid  VehicleConfig length < 2, actual size = " << value.size();
+        return MapConfigFileDownloaderWrapper::RegionType::Invalid;
+    }
+    uint8_t byte2 = static_cast<uint8_t>(value[1]);
+    // 取低 6 bit (b5~b0)
+    uint8_t region_code = byte2 & 0x3F;
+
+    switch (region_code) {
+        case 0x00:
+            LOG(INFO)<<"RegionType::Domestic";
+            return MapConfigFileDownloaderWrapper::RegionType::Domestic;
+        case 0x01: 
+            LOG(INFO)<<"RegionType::MiddleEast";
+            return RegionType::MiddleEast;
+        case 0x02:
+            LOG(INFO)<<"RegionType::CentralAsia";
+            return MapConfigFileDownloaderWrapper::RegionType::CentralAsia;
+        default:
+            LOG(INFO)<<"RegionType::ReservedRange";
+            return MapConfigFileDownloaderWrapper::RegionType::ReservedRange;   // 0x03 ~ 0x3F
+    }
+}
+
 
 void MapConfigFileDownloaderWrapper::start() {
     py::gil_scoped_acquire gil;

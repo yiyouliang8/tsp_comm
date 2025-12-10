@@ -23,6 +23,13 @@ public:
         PP=2,
         QA=3
     };
+    enum class RegionType : uint8_t {
+        Domestic      = 0x00,  // 0
+        MiddleEast    = 0x01,  // 1
+        CentralAsia   = 0x02,  // 2
+        ReservedRange = 0x03,  // 表示 0x03 .. 0x3F 这类保留值
+        Invalid
+    };
     /**
      * @brief 构造函数
      * @param vin      车辆 VIN
@@ -41,6 +48,7 @@ public:
     bool InitSuccess(){
         return bInitSuccess_;
     }
+    RegionType ParseRegionFromVehicleConfig(const std::vector<char>& value);
     /**
      * @brief 调用 Python 端 _download_config_files()
      * @param ts 时间戳
@@ -60,6 +68,7 @@ private:
     std::string      sn_;
     std::string      env_;
     std::string      com_key_{128, '\0'};
+    std::string      region_;
     bool             bInitSuccess_{false};
     std::shared_ptr<minieye::dolink::ISysInfoInterface> mInterface=nullptr;
     std::string VectorCharToString(const std::vector<char>& buf) {

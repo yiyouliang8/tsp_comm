@@ -30,16 +30,18 @@ REQUEST_TIME_INTERVAL = 36000
 DOWNLOAD_ERROR_TIME_INTERVAL = 300
 
 class MapConfigFileDownloader:
-    def __init__(self, vin: str, sn: str, com_key: str, env: str = 'qa') -> None:
+    def __init__(self, vin: str, sn: str, com_key: str, env: str = 'qa', region: str ='domestic') -> None:
         self._vin     = vin.strip()
         self._sn      = sn.strip()
         self._com_key = com_key.strip()
         self._env     = env.strip()
+        self._region  = region.strip()
         self._client  = APIClient(
             vin=self._vin,
             sn =self._sn,
             env=self._env,
             key=bytes.fromhex(self._com_key),
+            region=self._region
         )
         self._last_download_timestamp = -1.0
         self._last_retry_download_timestamp = -1.0

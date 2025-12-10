@@ -43,21 +43,6 @@ def _aes128cbc_encrypt(key: bytes, data: bytes, *, iv: bytes = b'\x00' * 16) -> 
         ['openssl', 'enc', '-aes-128-cbc', '-K', key.hex(), '-iv', iv.hex()], input=data
     )
 
-def _get_comkey_from_system() -> bytes:
-    logging.error('Getting comkey from system...')
-    if not os.path.exists(COMKEY_STORE_PATH):
-        logging.error('Comkey path not exists, use empty key.')
-        return b''
-    try:
-        subprocess.check_call(
-            ['sudo', 'infrastructure/tools/log_uploader/comkey_main', COMKEY_OUTPUT_PATH]
-        )
-        return Path(COMKEY_OUTPUT_PATH).read_bytes()
-    except Exception as e:
-        logger.error('Failed to get comkey: %s', e)
-        return b''
-
-
 class APIError(Exception):
     pass
 
@@ -70,7 +55,6 @@ class SourceIpAdapter(HTTPAdapter):
     def init_poolmanager(self, *args, **kwargs):
         kwargs['source_address'] = (self.source_ip, 0)  # 设置源 IP 地址
         return super().init_poolmanager(*args, **kwargs)
-
 
 class APIClient:
     def __init__(
@@ -89,21 +73,6 @@ class APIClient:
         :param debug_mode: skip authentication if True
         :param key: AES128-CBC key. If not given (and not debug_mode), will get from system.
         """
-        # Urls which used to upload files to tsp server.
-        self._upload_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
-        self._upload_domestic_report_url  = (
-            'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report' # other return abandon
-        )
-        # Urls which used to download files from tsp server.
-        self._download_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/get'
-        self._download_domestic_report_url  = (
-            'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/upload/status'
-        )
-
-        self._upload_foreign_qa_prepare_url  = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
-        self._upload_foreign_qa_report_url   = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report'
-        self._upload_foreign_p_prepare_url   = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/upload/url/get'
-        self._upload_foreign_p_report_url    = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/collection/end/report'
 
         # Whether current error is sign verification failure
         self._sign_verification_failure = False
@@ -135,8 +104,6 @@ class APIClient:
         self._region = region;
         logger.info('Current env is %s', self._env)
         logger.info('Current region is %s', self._region)
-
-        self.adapter = SourceIpAdapter(self.wifi_ip)
 
         self._vin = vin
         self._sn  = sn
@@ -191,7 +158,7 @@ class APIClient:
             ],
             raise_on_status=False,  # 不抛出状态码异常，继续重试
         )
-        
+
         # 为普通请求创建带重试的适配器
         self.retry_adapter = HTTPAdapter(
             max_retries=self.retry_strategy,
@@ -199,7 +166,7 @@ class APIClient:
             pool_maxsize=10,
             pool_block=False,
         )
-        
+
         # 为WiFi请求创建带源IP和重试的适配器
         self.wifi_retry_adapter = SourceIpAdapter(
             source_ip=self.wifi_ip,
@@ -211,14 +178,17 @@ class APIClient:
 
     def _init_urls(self):
         """初始化不同环境和区域的URL"""
-        # 基础URL
+        # domestic base URL
         self._upload_domestic_prepare_url   = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
         self._upload_domestic_report_url    = 'https://qa-adcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report'
         self._download_domestic_prepare_url = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/get'
         self._download_domestic_report_url  = 'https://qa-adcu.roxmotor.com/g/28643313/api/noa/config/upload/status'
 
+        #QA foreign URL
         self._upload_foreign_qa_prepare_url = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/upload/url/get'
         self._upload_foreign_qa_report_url  = 'https://qa-nxadcu.roxmotor.com/g/22754554/adcu/log/v2/collection/end/report'
+
+        #P foreign URL
         self._upload_foreign_p_prepare_url  = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/upload/url/get'
         self._upload_foreign_p_report_url   = 'https://adcu.roxautomotive.com/g/22754554/adcu/log/v2/collection/end/report'
 
@@ -298,7 +268,6 @@ class APIClient:
             'sn': self._sn,
             'timestamp': timestamp,
             'nonce': nonce,
-
         }
 
         if self._region != 'domestic':
@@ -469,8 +438,6 @@ class APIClient:
         logger.info(f"upload_headers={upload_headers}")
 
         resp       = None
-        # 判断是否需要使用wifi
-        use_wifi = (self._region != 'domestic' and self.wifi_available)
 
         logger.info("Starting file upload with built-in retry mechanism...")
         resp = self._upload_file_with_retry(upload_url, upload_headers, filepath)
@@ -490,8 +457,6 @@ class APIClient:
             },
             "post",
         )
-        if os.path.exists(filepath) and os.access(filepath, os.W_OK):
-            os.remove(filepath)
         logger.info(f"Report finish, result={resp_result}")
 
     def download(
@@ -507,6 +472,9 @@ class APIClient:
             config_filename,
             extra_params,
         )
+        if self._region != 'domestic':
+            logger.info(f"odd download function only can be used in china,so return ")
+            return -1, ''
         prepare_result = self._get_or_post_with_auth(
             self._download_prepare_url,
             {

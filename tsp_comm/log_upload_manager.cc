@@ -407,12 +407,6 @@ void LogUploadManager::keepalive_loop() {
 }
 
 
-
-
-
-
-
-
 LogUploadManager::RegionType LogUploadManager::ParseRegionFromVehicleConfig(const std::vector<char>& value) {
     // 必须先检查长度
     if (value.size() < 2) {

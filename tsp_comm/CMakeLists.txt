@@ -130,7 +130,7 @@ add_custom_target(map_config_download_generate_nuitka_so ALL
 
 # 使用 shell 命令直接改名
 add_custom_target(rename_map_config_download_nuitka_so ALL
-    COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/map_config_file_downloader.cpython-311-x86_64-linux-gnu.so ${MAP_DOWNLOADER_SO_RENAMED} || true"
+    COMMAND /bin/bash -c "cp ${MAP_DOWNLOADER_SO} ${MAP_DOWNLOADER_SO_RENAMED} || true"
     COMMENT "Renaming Nuitka .so to ARM64 naming"
     DEPENDS map_config_download_generate_nuitka_so
 )
@@ -213,7 +213,7 @@ add_custom_target(generate_nuitka_log_upload_so ALL
 
 # 使用 shell 命令直接改名
 add_custom_target(rename_nuitka_log_upload_so ALL
-    COMMAND /bin/bash -c "cp ${NUITKA_OUTPUT_DIR}/log_uploader_impl.cpython-311-x86_64-linux-gnu.so ${LOG_UPLOAD_SO_RENAMED} || true"
+    COMMAND /bin/bash -c "cp ${LOG_UPLOAD_SO} ${LOG_UPLOAD_SO_RENAMED} || true"
     COMMENT "Renaming Nuitka .so to ARM64 naming"
     DEPENDS generate_nuitka_log_upload_so
 )
@@ -277,9 +277,7 @@ add_custom_command(
     USES_TERMINAL
 )
 
-
 add_library(dds_generated OBJECT ${GENERATED_SRC})
-
 
 # 必须定义宏，否则 osapi_socket.h 会报 "Need to port"
 # 必须定义 architecture，否则 osapi_socket.h 报 "Need to port"
@@ -346,11 +344,79 @@ if(TARGET_ARCH STREQUAL "arm64")
     set_target_properties(log_uploader PROPERTIES LINK_FLAGS "-pie")
 endif()
 
+############################################calibration_param_upload_download#################################################################
+# 定义生成的 .so 名称
+set(CALLIBRATION_PARAMETER_SO ${NUITKA_OUTPUT_DIR}/tsp_client_callibration_api.cpython-311-x86_64-linux-gnu.so)
+set(CALLIBRATION_PARAMETER_SO_RENAMED ${NUITKA_OUTPUT_DIR}/tsp_client_callibration_api.cpython-311-aarch64-linux-gnu.so)
 
+# 定义一个单线程的 JOB POOL
+set_property(GLOBAL PROPERTY JOB_POOLS nuitka_pool=1)
+add_custom_command(
+    OUTPUT ${CALLIBRATION_PARAMETER_SO}
+    COMMAND ${HOST_PYTHON} -m nuitka
+            --module
+            --output-dir=${NUITKA_OUTPUT_DIR}
+            --include-package=requests
+            --include-package=urllib3
+            --include-package=certifi
+            --include-package=idna
+            --include-package=charset_normalizer
+            --include-package=json
+            --include-package=http
+            --include-package=http.client
+            --include-package=ssl
+            --include-package=encodings
+            --include-package=email
+            --include-package=email.mime
+            --include-package=socket
+            --follow-import-to=glog_bridge
+            --nofollow-import-to=numpy
+            ${CMAKE_SOURCE_DIR}/tsp_client_callibration_api.py
+    JOB_POOL nuitka_pool
+    COMMENT "Generating Python shared object with Nuitka..."
+)
+add_custom_target(callibration_parameter_upload_download_generate_nuitka_so ALL
+    DEPENDS ${CALLIBRATION_PARAMETER_SO}
+)
 
+# 使用 shell 命令直接改名
+add_custom_target(rename_callibration_parameter_upload_download_generate_nuitka_so ALL
+    COMMAND /bin/bash -c "cp ${CALLIBRATION_PARAMETER_SO} ${CALLIBRATION_PARAMETER_SO_RENAMED} || true"
+    COMMENT "Renaming Nuitka .so to ARM64 naming"
+    DEPENDS callibration_parameter_upload_download_generate_nuitka_so
+)
+
+add_library(callibration_parameter_upload_download
+    #SHARED
+    calibration_param_upload_download_interface.cc
+    calibration_param_upload_download.cc
+)
+
+add_dependencies(callibration_parameter_upload_download
+    rename_callibration_parameter_upload_download_generate_nuitka_so
+)
+
+target_link_libraries(callibration_parameter_upload_download
+    PRIVATE
+    minieye_sysinfo
+    nnmsg
+    pthread
+    glog
+    ${PYTHON_LIBRARY}
+)
+
+add_executable(callibration_para_test
+    callibration_para_test.cc
+)
+add_dependencies(callibration_para_test
+    callibration_parameter_upload_download
+)
+target_link_libraries(callibration_para_test
+    PRIVATE
+    callibration_parameter_upload_download
+)
 
 ############################################pub_test#################################################################
-
 add_executable(pub_test
     pub_test.cc
     ${IDL_GENERATED_SRC}

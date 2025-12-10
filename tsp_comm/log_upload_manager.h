@@ -63,8 +63,8 @@ public:
     void worker_loop();
 
     std::string timestampToReadable(long long timestamp_ms);
-    
-	void set_wifi_status(bool wifi_available);
+
+    void set_wifi_status(bool wifi_available);
 
     enum class RegionType : uint8_t {
         Domestic      = 0x00,  // 0
