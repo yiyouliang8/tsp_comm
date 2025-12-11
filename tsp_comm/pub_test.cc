@@ -15,15 +15,19 @@ void print_usage(const char* prog) {
     //海外QA测试："seqNo": "rJPOrc0WMGA"
     //国内QA测试："seqNo": "t2p0K7cHdKx"
     std::cout << "\n用法:\n"
-              << "  " << prog << " --start <ms> --end <ms> --seq <string> --wifi <0|1>\n\n"
+              << "  " << prog << " --start <ms> --end <ms> --seq <string> --wifi <0|1> [--config <path>]\n\n"
               << "参数:\n"
               << "  --start    日志开始时间戳(ms)\n"
               << "  --end      日志结束时间戳(ms)\n"
               << "  --seq      seqNo 字符串\n"
-              << "  --wifi     Wifi 状态: 0=Init_No_Wifi, 1=VDC_Wifi_Connected\n\n"
+              << "  --wifi     Wifi 状态: 0=Init_No_Wifi, 1=VDC_Wifi_Connected\n"
+              << "  --config   XML配置文件路径 (可选，默认: /app/qcraft/external/rox_tsp_comm_sdk/log_upload_dds.xml)\n\n"
               << "示例:\n"
               << "  " << prog << " --start 1764560017708 --end 1764647055191 "
-              << "--seq rJPOrc0WMGA --wifi 1\n\n";
+              << "--seq rJPOrc0WMGA --wifi 1\n"
+              << "  " << prog << " --start 1764560017708 --end 1764647055191 "
+              << "--seq rJPOrc0WMGA --wifi 1 --config /path/to/custom_config.xml\n"
+              << "  " << prog << " -s 1764560017708 -e 1764647055191 -q rJPOrc0WMGA -w 1 -c ./my_dds_config.xml\n\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -34,23 +38,27 @@ int main(int argc, char* argv[]) {
     long long endTime   = 1764647055191;
     std::string seqNo   = "rJPOrc0WMGA";
     int wifiState       = 0; // 默认 Init_No_Wifi
+    std::string configFile = "/app/qcraft/external/rox_tsp_comm_sdk/log_upload_dds.xml"; // 默认配置文件
 
     const struct option long_options[] = {
-        {"start", required_argument, 0, 's'},
-        {"end",   required_argument, 0, 'e'},
-        {"seq",   required_argument, 0, 'q'},
-        {"wifi",  required_argument, 0, 'w'},
-        {"help",  no_argument,       0, 'h'},
+        {"start",  required_argument, 0, 's'},
+        {"end",    required_argument, 0, 'e'},
+        {"seq",    required_argument, 0, 'q'},
+        {"wifi",   required_argument, 0, 'w'},
+        {"config", required_argument, 0, 'c'},  // 新增的配置参数
+        {"help",   no_argument,       0, 'h'},
         {0, 0, 0, 0}
     };
 
     int opt, idx;
-    while ((opt = getopt_long(argc, argv, "s:e:q:w:h", long_options, &idx)) != -1) {
+    // 注意：短选项字符串中添加了 'c:'
+    while ((opt = getopt_long(argc, argv, "s:e:q:w:c:h", long_options, &idx)) != -1) {
         switch (opt) {
             case 's': startTime = atoll(optarg); break;
             case 'e': endTime   = atoll(optarg); break;
             case 'q': seqNo     = optarg; break;
             case 'w': wifiState = atoi(optarg); break;
+            case 'c': configFile = optarg; break;  // 处理配置文件参数
             case 'h':
             default:
                 print_usage(argv[0]);
@@ -63,13 +71,22 @@ int main(int argc, char* argv[]) {
     std::cout << "endTime   = " << endTime   << std::endl;
     std::cout << "seqNo     = " << seqNo     << std::endl;
     std::cout << "wifiState = " << wifiState << std::endl;
+    std::cout << "configFile = " << configFile << std::endl;  // 显示配置文件路径
     std::cout << "========================\n" << std::endl;
+
+    // 验证配置文件是否存在（可选）
+    // #include <fstream>
+    // std::ifstream f(configFile.c_str());
+    // if (!f.good()) {
+    //     std::cerr << "错误: 配置文件不存在: " << configFile << std::endl;
+    //     return -1;
+    // }
 
     try {
         // -----------------------
         // 1) 加载 XML 配置
         // -----------------------
-        dds::core::StringSeq config_files = {"/app/qcraft/external/rtidds_rox/log_upload_dds.xml"};
+        dds::core::StringSeq config_files = {configFile};  // 使用命令行传入的配置文件
         std::string participant_name = "IDCU::IDCU_external_DomainParticipant";
 
         rti::core::QosProviderParams provider_params;

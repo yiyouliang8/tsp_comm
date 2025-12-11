@@ -98,7 +98,6 @@ class APIClient:
         '''
 
         #region="domestic"
-        region="domestic"
 
         self._env = env
         self._region = region;

@@ -73,9 +73,7 @@ class APIClient:
         vin="ROXTEST0123456786"
         sn="111111"
         '''
-
         #region="domestic"
-        region="domestic"
 
         self._env = env
         self._region = region;
@@ -215,9 +213,9 @@ class APIClient:
             'timestamp': timestamp,
             'nonce': nonce,
         }
-
-        if self._region != 'domestic':
-            headers.update({'x-timezone': "Asia/Shanghai"})
+        headers.update({'x-timezone': "Asia/Shanghai",'language'  : "en"})
+        #if self._region != 'domestic':
+        #    headers.update({'x-timezone': "Asia/Shanghai",'language'  : "en"})
 
         extra_params = {
             'timestamp': timestamp,
