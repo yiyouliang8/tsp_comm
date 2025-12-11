@@ -68,11 +68,11 @@ class APIClient:
         # Whether the request time is invalid.
         self._request_time_invalid = False
 
-
+        '''
         env="qa"
         vin="ROXTEST0123456786"
         sn="111111"
-
+        '''
 
         #region="domestic"
         region="domestic"
@@ -185,7 +185,6 @@ class APIClient:
             self._upload_prepare_url   = self._upload_domestic_prepare_url.replace('qa-adcu',  domain)
             self._upload_report_url    = self._upload_domestic_report_url.replace('qa-adcu',   domain)
             self._download_prepare_url = self._download_domestic_prepare_url.replace('qa-adcu',domain)
-
 
     def _create_session(self):
         """创建并配置Session"""
@@ -375,6 +374,7 @@ class APIClient:
         resp       = None
         logger.info("Starting file upload with built-in retry mechanism...")
         resp = self._upload_file_with_retry(upload_url, upload_headers, file_path)
+
         # 上传结果标记
         resp_result = "1" if (resp and resp.ok) else "0"
         logger.info('Upload done, reporting status...')
@@ -390,7 +390,8 @@ class APIClient:
             "get",
         )
         logger.info(f"Report finish, result={resp_result}")
-        upload_status = 0  if (resp_result == 1) else  -1
+        upload_status = 0  if resp_result == "1" else  -1
+        logger.info(f"Report finish, upload_status={upload_status}")
         return   upload_status
 
     def download(
@@ -467,7 +468,7 @@ class APIClient:
         logger.info("save_file_path=%s", save_file_path)
 
         # TODO: 继续处理下载逻辑...
-        rc = self._download_file(download_url, md5, file_name, save_file_path)
+        rc = self._download_file(url=download_url, md5=md5, save_path=save_file_path)
         if rc != 0:
             download_status = -1
             return download_status, ""
@@ -477,9 +478,10 @@ class APIClient:
         # 模拟返回
         return download_status, md5
 
-    def _download_file(self, url: str, md5: str, save_path: str, timeout=10) -> int:
+    def _download_file(self, url: str, md5: str, save_path: str) -> int:
         try:
-            with requests.get(url, stream=True, timeout=timeout) as r:
+            session = self._create_session()
+            with session.get(url, stream=True) as r:
                 r.raise_for_status()
 
                 with open(save_path, "wb") as f:
@@ -495,7 +497,7 @@ class APIClient:
 
 
     def query(
-        self,
+        self
     ) -> int:
 
         query_status = 0

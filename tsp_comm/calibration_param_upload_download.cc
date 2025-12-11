@@ -211,14 +211,10 @@ int CalibrationParamUploadDownload::calibrationParamDownload(
     }
 
     int download_result = -1;  // 默认值
-    std::string md5_value;   // 存储md5值
+    std::string md5_value;     // 存储md5值
 
     try {
-        py::object result = py_callibration_parameter_uploaddownload_instance_.attr("download")(
-            saveFilePath,
-            py::dict()  // 根据你的Python函数签名，这里应该传入extra_params
-            // 或者你需要传入md5？看你的代码中似乎有个md5变量
-        );
+        py::object result = py_callibration_parameter_uploaddownload_instance_.attr("download")(saveFilePath);
 
         // 检查返回值是否是tuple
         if (py::isinstance<py::tuple>(result)) {
