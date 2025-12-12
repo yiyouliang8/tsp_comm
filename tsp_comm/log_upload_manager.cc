@@ -185,7 +185,7 @@ int LogUploadManager::init(){
         LOG(ERROR) << "GetVehicleConfiguration failed\n"; 
         return -1; 
     }
-    LOG(INFO)<<"mInterface_->GetVehicleConfiguration value = "<<vectorToASCIIString(value);
+    LOG(INFO)<<"mInterface_->GetVehicleConfiguration value = "<<vectorToHexString(value);
 
     RegionType sales_region = ParseRegionFromVehicleConfig(value);
     region_ = (sales_region == RegionType::Domestic) ? "domestic" :"foreign";
@@ -206,9 +206,9 @@ int LogUploadManager::init(){
         py::gil_scoped_acquire gil;
         // 使用位置参数实例化 Python 类
         log_uploader_impl_instance_ = py_log_uploader_impl_class_(vin_, sn_, com_key_, env_, region_);
-        LOG(INFO) << "[C++] Downloader 实例创建成功";
+        LOG(INFO) << "[C++] Downloader py_log_uploader_impl_class_ create sucessfull";
     } catch (const py::error_already_set& e) {
-        LOG(ERROR) << "[C++] Python 初始化失败: " << e.what();
+        LOG(ERROR) << "[C++] Python py_log_uploader_impl_class_ create failed " << e.what();
         return -1;
     }
 

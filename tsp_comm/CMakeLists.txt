@@ -387,7 +387,7 @@ add_custom_target(rename_callibration_parameter_upload_download_generate_nuitka_
 )
 
 add_library(callibration_parameter_upload_download
-    #SHARED
+    SHARED
     calibration_param_upload_download_interface.cc
     calibration_param_upload_download.cc
 )
@@ -414,6 +414,11 @@ add_dependencies(callibration_para_test
 target_link_libraries(callibration_para_test
     PRIVATE
     callibration_parameter_upload_download
+    minieye_sysinfo
+    nnmsg
+    pthread
+    glog
+    ${PYTHON_LIBRARY}
 )
 
 ############################################pub_test#################################################################

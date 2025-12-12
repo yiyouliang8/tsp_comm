@@ -27,17 +27,9 @@ int CalibrationParamUploadDownload::init(){
 
     py::gil_scoped_acquire gil;
 
-
     const std::string app_name = "calibration_param_upload_download";
     const std::string log_dir = "/log/rox";
-    FLAGS_logtostderr     = false;
-    FLAGS_alsologtostderr = false;
-    FLAGS_log_prefix      = false;
-    //FLAGS_max_log_size    = 10;  // 10MB
-    FLAGS_stop_logging_if_full_disk = true;
-    google::InitGoogleLogging(app_name.c_str());
 
-    // 单例 sink，注意这里不要调用构造函数
     auto& sink = glog_python_logging::DailyRollingLogSink::Instance(app_name, log_dir);
     google::AddLogSink(&sink);
     // 绑定 Python logging 到 glog
@@ -98,7 +90,7 @@ int CalibrationParamUploadDownload::init(){
         LOG(ERROR) << "GetVehicleConfiguration failed\n"; 
         return -1; 
     }
-    LOG(INFO)<<"mInterface_->GetVehicleConfiguration value = "<<vectorToASCIIString(value);
+    LOG(INFO)<<"mInterface_->GetVehicleConfiguration value = "<<vectorToHexString(value);
 
     RegionType sales_region = ParseRegionFromVehicleConfig(value);
     region_ = (sales_region == RegionType::Domestic) ? "domestic" :"foreign";

@@ -9,6 +9,9 @@
 #include <sstream>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <algorithm>
+#include <dirent.h>
+#include <unistd.h>
 
 namespace glog_python_logging {
 
@@ -53,6 +56,56 @@ public:
         if (log_file_) {
             fwrite(oss.str().c_str(), 1, oss.str().size(), log_file_);
             fflush(log_file_);
+        }
+    }
+
+    void CleanOldLogs() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        
+        std::vector<std::pair<time_t, std::string>> log_files;
+        
+        // 扫描日志目录
+        DIR* dir = opendir(log_dir_.c_str());
+        if (!dir) {
+            fprintf(stderr, "Failed to open log directory: %s\n", log_dir_.c_str());
+            return;
+        }
+        
+        struct dirent* entry;
+        std::string prefix = app_name_ + "_";
+        while ((entry = readdir(dir)) != nullptr) {
+            std::string filename = entry->d_name;
+            
+            // 只处理以程序名开头的 .log 文件
+            if (filename.find(prefix) == 0 && filename.find(".log") != std::string::npos) {
+                std::string full_path = log_dir_ + "/" + filename;
+                struct stat file_stat;
+                if (stat(full_path.c_str(), &file_stat) == 0) {
+                    // 跳过当前正在写入的文件
+                    if (full_path != current_filename_) {
+                        log_files.emplace_back(file_stat.st_mtime, full_path);
+                    }
+                }
+            }
+        }
+        closedir(dir);
+
+        // 按修改时间排序（最旧的在前面）
+        std::sort(log_files.begin(), log_files.end(),
+                 [](const auto& a, const auto& b) {
+                     return a.first < b.first;
+                 });
+        
+        // 删除多余的旧文件（保留 max_files - 1 个，因为当前文件也算一个）
+        int files_to_keep = max_log_files_ - 1;
+        if (log_files.size() > files_to_keep) {
+            for (size_t i = 0; i < log_files.size() - files_to_keep; ++i) {
+                if (remove(log_files[i].second.c_str()) == 0) {
+                    fprintf(stderr, "Deleted old log file: %s\n", log_files[i].second.c_str());
+                } else {
+                    fprintf(stderr, "Failed to delete old log file: %s\n", log_files[i].second.c_str());
+                }
+            }
         }
     }
 
@@ -122,9 +175,10 @@ root_logger.propagate = False
 private:
     DailyRollingLogSink(const std::string& app_name, const std::string& log_dir)
         : app_name_(app_name), log_dir_(log_dir),
-          log_file_(nullptr), max_file_size_bytes_(30 * 1024 * 1024)
+          log_file_(nullptr), max_file_size_bytes_(30 * 1024 * 1024), max_log_files_(15)
     {
         BindPythonLogging();
+        CleanOldLogs();
         OpenLogFile();
     }
 
@@ -143,6 +197,7 @@ private:
 
         if (need_roll) {
             CloseLogFile();
+            CleanOldLogs();
             OpenLogFile();
         }
     }
@@ -199,7 +254,7 @@ private:
     std::string current_filename_;
     FILE* log_file_;
     size_t max_file_size_bytes_;
-
+    size_t max_log_files_ = 15;
     mutable std::mutex mutex_;
     std::mutex python_bind_mutex_;
 };

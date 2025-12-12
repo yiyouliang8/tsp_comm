@@ -12,6 +12,7 @@
 #include "calibration_param_upload_download_interface.h"
 #include <iomanip>
 #include <sstream>
+#include <iostream>
 namespace py = pybind11;
 using namespace pybind11::literals;
 

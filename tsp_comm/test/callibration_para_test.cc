@@ -1,10 +1,15 @@
 #include "calibration_param_upload_download_interface.h"
 #include <unistd.h>
 #include <glog/logging.h>
+#include <csignal>
+void signal_handler_main(int sig) {
+     exit(0);
+}
+
 int main(int argc,char *argv[]){
-
+    std::signal(SIGINT,  signal_handler_main);
+    std::signal(SIGTERM, signal_handler_main);
     auto interface  = rox::tsp_comm::ICalibrationParamUploadDownloadInterface::GetInstance();
-
     google::InitGoogleLogging("CalibrationParamUploadDownload");
 
     interface->init();

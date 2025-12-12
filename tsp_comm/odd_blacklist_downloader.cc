@@ -5,10 +5,8 @@
 #include "map_config_file_downloader.h"
 namespace py = pybind11;
 
-volatile bool gKeep_running = true;
-
 void signal_handler_main(int sig) {
-    gKeep_running = false;
+     exit(0);
 }
 
 int main(int argc, char* argv[]) {
@@ -32,27 +30,21 @@ int main(int argc, char* argv[]) {
 
 
     // --- Step 2: 初始化信号处理 ---
-    std::signal(SIGINT, signal_handler_main);
+    std::signal(SIGINT,  signal_handler_main);
     std::signal(SIGTERM, signal_handler_main);
     // --- Step 4: 启动业务逻辑 ---
     LOG(INFO) << "Starting map_config_file_downloader...";
 
     MapConfigFileDownloaderWrapper downloader;
     downloader.Init();
-
-    while (!downloader.InitSuccess() && gKeep_running) {
-        LOG(WARNING) << "downloader.Init() failed, waiting 30s to retry Init";
-        std::this_thread::sleep_for(std::chrono::seconds(30));
-        downloader.Init();
+    if(!downloader.InitSuccess()){
+        LOG(ERROR) << "downloader.Init() failed,exit";
+        return -1;
     }
 
-    if (!gKeep_running) {
-        LOG(INFO) << "Terminated before initialization succeeded.";
-    } else {
-        LOG(INFO) << "downloader.Init() success";
-        downloader.start();
-        downloader.cleanup();
-    }
+    LOG(INFO) << "downloader.Init() success";
+    downloader.start();
+    downloader.cleanup();
 
     // --- Step 5: 清理 glog ---
     google::RemoveLogSink(&sink);
