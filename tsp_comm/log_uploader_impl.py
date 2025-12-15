@@ -192,7 +192,7 @@ class LogUploaderImpl:
         """
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-
+    
         # ---------- 预处理文件 ----------
         valid_files = []
         for f in file_list:
@@ -211,34 +211,34 @@ class LogUploaderImpl:
                 logger.error(f"[pack_7z_groups] cannot stat file {p}: {e}")
                 continue
             valid_files.append((p, size))
-
+    
         if not valid_files:
             logger.warning("[pack_7z_groups] No valid source files, nothing to pack.")
             return []
-
+    
         # 按大小降序排序：贪心均衡
         valid_files.sort(key=lambda x: x[1], reverse=True)
-
+    
         # ---------- 分组 ----------
         groups = [[] for _ in range(num_groups)]
         sizes = [0] * num_groups
-
+    
         for p, size in valid_files:
             idx = sizes.index(min(sizes))
             groups[idx].append(p)
             sizes[idx] += size
-
+    
         # 删除空组
         groups = [g for g in groups if g]
         if not groups:
             logger.warning("[pack_7z_groups] All groups are empty after distribution.")
             return []
-
-        logger.info(f"[pack_7z_groups] Created {len(groups)} groups with sizes: {sizes[:len(groups)]} bytes")
-
+    
+        logger.info(f"[pack_7z_groups] Created {len(groups)} groups with total files: {sum(len(g) for g in groups)}")
+    
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         archive_files = []
-
+    
         # 检查7z命令是否可用，支持多种版本
         sevenzip_cmd = None
         for cmd in ["7zzs", "7zz", "7z"]:
@@ -257,63 +257,91 @@ class LogUploaderImpl:
         if not sevenzip_cmd:
             logger.error("[pack_7z_groups] No 7z command available (tried: 7zzs, 7zz, 7z)")
             return []
-
+    
         # ---------- 压缩 ----------
         for idx, group in enumerate(groups, start=1):
             if not group:
                 logger.info(f"[pack_7z_groups] group {idx} is empty, skip.")
                 continue
-
+    
             # 安全获取VIN后缀
             vin_suffix = self._vin[-6:] if self._vin and len(self._vin) >= 6 else "UNKNOWN"
             archive_name = f"{ts}_QROX_{vin_suffix}_{seq_no}_{idx}.7z"
             archive_path = out_dir / archive_name
-
-            # 检查磁盘空间（需要约2倍文件大小的空间）
-            try:
-                group_size = sum(p.stat().st_size for p in group)
-                free_space = shutil.disk_usage(out_dir).free
-                if free_space < group_size * 2:
-                    logger.error(f"[pack_7z_groups] Insufficient disk space for group {idx}: need {group_size*2/1024/1024:.1f}MB, available {free_space/1024/1024:.1f}MB")
-                    continue
-            except Exception as e:
-                logger.warning(f"[pack_7z_groups] Could not check disk space: {e}")
-
-            # 构建命令 - 添加关键参数提高稳定性
-            cmd = [
-                sevenzip_cmd, "a",
-                "-t7z",
-                "-m0=lzma2",
-                "-mx=5",            # 压缩级别5（平衡）
-                "-ms=on",           # 固实模式
-                "-y",               # 对所有提示回答Yes
-                "-ssw",             # 压缩正在写入的文件
-                str(archive_path)
-            ] + [str(p) for p in group]
-
-            logger.info(f"[pack_7z_groups] Compressing group {idx} ({len(group)} files):")
-            for p in group[:5]:  # 只显示前5个文件，避免日志过长
-                logger.info(f"    {p}")
-            if len(group) > 5:
-                logger.info(f"    ... and {len(group) - 5} more files")
-
+    
+            logger.info(f"[pack_7z_groups] Processing group {idx} (originally {len(group)} files)")
+    
             attempt = 0
             max_attempts = self.COMPRESS_RETRIES + 1
             success = False
             
-            while attempt < max_attempts:
+            while attempt < max_attempts and not success:
                 attempt += 1
                 try:
                     logger.info(f"[pack_7z_groups] Attempt {attempt}/{max_attempts} for group {idx}")
                     
+                    # ===== 关键修改：每次尝试前都检查文件是否存在 =====
+                    # 过滤掉不存在的文件
+                    existing_files = []
+                    for p in group:
+                        if p.exists():
+                            try:
+                                # 再次检查文件是否可访问
+                                p.stat()
+                                existing_files.append(p)
+                            except Exception as e:
+                                logger.warning(f"[pack_7z_groups] File {p} exists but cannot access: {e}")
+                        else:
+                            logger.warning(f"[pack_7z_groups] File disappeared before compression attempt {attempt}: {p}")
+                    
+                    if not existing_files:
+                        logger.warning(f"[pack_7z_groups] All files in group {idx} disappeared, skipping this group")
+                        break
+                    
+                    # 记录过滤结果
+                    if len(existing_files) < len(group):
+                        logger.warning(f"[pack_7z_groups] Filtered {len(group) - len(existing_files)} non-existent files, "
+                                     f"compressing {len(existing_files)} files")
+                    # ===== 关键修改结束 =====
+                    
                     # 重试前清理之前失败的压缩文件
-                    if attempt > 1 and archive_path.exists():
+                    if archive_path.exists():
                         try:
                             archive_path.unlink()
                             logger.info(f"[pack_7z_groups] Cleaned previous failed archive")
                         except Exception as e:
                             logger.warning(f"[pack_7z_groups] Failed to clean previous archive: {e}")
-
+    
+                    # 构建命令 - 使用过滤后的文件列表
+                    cmd = [
+                        sevenzip_cmd, "a",
+                        "-t7z",
+                        "-m0=lzma2",
+                        "-mx=5",            # 压缩级别5（平衡）
+                        "-ms=on",           # 固实模式
+                        "-y",               # 对所有提示回答Yes
+                        "-ssw",             # 压缩正在写入的文件
+                        str(archive_path)
+                    ] + [str(p) for p in existing_files]
+    
+                    # 只记录文件数量，避免日志过长
+                    logger.info(f"[pack_7z_groups] Compressing {len(existing_files)} files in group {idx}")
+                    if len(existing_files) <= 10:
+                        for p in existing_files:
+                            try:
+                                size = p.stat().st_size
+                                logger.info(f"    {p.name} ({size/1024:.1f}KB)")
+                            except:
+                                logger.info(f"    {p.name}")
+                    else:
+                        for p in existing_files[:3]:
+                            try:
+                                size = p.stat().st_size
+                                logger.info(f"    {p.name} ({size/1024:.1f}KB)")
+                            except:
+                                logger.info(f"    {p.name}")
+                        logger.info(f"    ... and {len(existing_files) - 3} more files")
+    
                     # 执行压缩命令
                     result = subprocess.run(
                         cmd,
@@ -324,9 +352,10 @@ class LogUploaderImpl:
                         timeout=300,  # 5分钟超时
                         env={**os.environ, 'LANG': 'C', 'LC_ALL': 'C'}  # 统一语言环境
                     )
-
+    
+                    # 处理压缩结果
                     if result.returncode == 0:
-                        # 验证压缩文件是否有效
+                        # 完全成功
                         if archive_path.exists():
                             file_size = archive_path.stat().st_size
                             if file_size > 0:
@@ -338,38 +367,72 @@ class LogUploaderImpl:
                                 logger.error(f"[pack_7z_groups] Archive created but empty: {archive_path}")
                         else:
                             logger.error(f"[pack_7z_groups] Archive not created: {archive_path}")
-                    
-                    # 压缩失败，记录详细信息
-                    logger.error(f"[pack_7z_groups] 7zz failed (attempt {attempt}/{max_attempts}), returncode: {result.returncode}")
-                    
-                    # 提取并记录错误信息
-                    error_info = []
-                    if result.stdout:
-                        lines = [line.strip() for line in result.stdout.split('\n') if line.strip()]
-                        for line in lines:
-                            if 'error' in line.lower() or 'fail' in line.lower() or 'cannot' in line.lower():
-                                error_info.append(f"stdout: {line}")
-                    if result.stderr:
-                        lines = [line.strip() for line in result.stderr.split('\n') if line.strip()]
-                        for line in lines[:3]:  # 只显示前3行错误
-                            error_info.append(f"stderr: {line}")
-                    
-                    if error_info:
-                        for err in error_info[:5]:  # 最多显示5条错误
-                            logger.error(f"[pack_7z_groups] {err}")
+                    elif result.returncode == 1:
+                        # 有警告，检查是否生成了有效压缩文件
+                        if archive_path.exists():
+                            file_size = archive_path.stat().st_size
+                            if file_size > 0:
+                                # 成功但有警告
+                                logger.warning(f"[pack_7z_groups] group {idx} completed with warnings (rc=1) -> "
+                                             f"{archive_path} ({file_size/1024/1024:.1f}MB)")
+                                
+                                # 记录警告信息（但不要当作错误）
+                                if result.stdout:
+                                    warn_lines = [line.strip() for line in result.stdout.split('\n') 
+                                               if line.strip() and ('warning' in line.lower() or 'cannot open' in line.lower())]
+                                    for warn in warn_lines[:2]:
+                                        logger.warning(f"[pack_7z_groups] 7z warning: {warn}")
+                                
+                                if result.stderr:
+                                    warn_lines = [line.strip() for line in result.stderr.split('\n') 
+                                               if line.strip() and ('warning' in line.lower() or 'errno=2' in line.lower())]
+                                    for warn in warn_lines[:2]:
+                                        logger.warning(f"[pack_7z_groups] 7z warning: {warn}")
+                                
+                                archive_files.append(str(archive_path))
+                                success = True
+                                break
+                            else:
+                                logger.error(f"[pack_7z_groups] Archive created but empty (rc=1): {archive_path}")
+                        else:
+                            logger.error(f"[pack_7z_groups] Archive not created (rc=1): {archive_path}")
+                    else:
+                        # 严重错误
+                        logger.error(f"[pack_7z_groups] 7zz failed (attempt {attempt}/{max_attempts}), returncode: {result.returncode}")
+                        
+                        # 提取并记录错误信息
+                        error_info = []
+                        if result.stdout:
+                            lines = [line.strip() for line in result.stdout.split('\n') if line.strip()]
+                            for line in lines:
+                                if 'error' in line.lower() or 'fail' in line.lower():
+                                    error_info.append(f"stdout: {line}")
+                        if result.stderr:
+                            lines = [line.strip() for line in result.stderr.split('\n') if line.strip()]
+                            for line in lines[:3]:  # 只显示前3行错误
+                                error_info.append(f"stderr: {line}")
+                        
+                        if error_info:
+                            for err in error_info[:5]:  # 最多显示5条错误
+                                logger.error(f"[pack_7z_groups] {err}")
+                        
+                        # 检查是否为致命错误
+                        stderr_lower = (result.stderr or "").lower()
+                        if result.returncode == 2 or "cannot open the file as" in stderr_lower:
+                            logger.error(f"[pack_7z_groups] Fatal error, stopping retries for group {idx}")
+                            break
                     
                     # 重试前等待（指数退避）
                     if attempt < max_attempts:
                         wait_time = 2 ** attempt  # 2, 4, 8秒
                         logger.info(f"[pack_7z_groups] Waiting {wait_time}s before retry...")
                         time.sleep(wait_time)
-                        
+                            
                 except subprocess.TimeoutExpired:
                     logger.error(f"[pack_7z_groups] Timeout after 300s (attempt {attempt}/{max_attempts})")
-
+    
                     # 超时后尝试清理可能挂起的进程
                     try:
-
                         for proc in psutil.process_iter(['name', 'cmdline']):
                             try:
                                 if sevenzip_cmd in proc.info['name'] or \
@@ -385,6 +448,8 @@ class LogUploaderImpl:
                         wait_time = 30  # 超时后等待30秒
                         logger.info(f"[pack_7z_groups] Waiting {wait_time}s after timeout...")
                         time.sleep(wait_time)
+                        
+                    # 超时不视为致命错误，继续重试
                     
                 except Exception as e:
                     logger.error(f"[pack_7z_groups] Unexpected exception (attempt {attempt}/{max_attempts}): {type(e).__name__}: {str(e)}")
@@ -393,9 +458,9 @@ class LogUploaderImpl:
                         wait_time = 5
                         logger.info(f"[pack_7z_groups] Waiting {wait_time}s after exception...")
                         time.sleep(wait_time)
-            
+                
             if not success:
-                logger.error(f"[pack_7z_groups] Failed to compress group {idx} after {max_attempts} attempts")
+                logger.error(f"[pack_7z_groups] Failed to compress group {idx} after {attempt} attempts")
                 # 清理残留文件
                 if archive_path.exists():
                     try:
@@ -403,7 +468,13 @@ class LogUploaderImpl:
                         logger.info(f"[pack_7z_groups] Cleaned up failed archive")
                     except Exception as e:
                         logger.error(f"[pack_7z_groups] Failed to cleanup: {e}")
-
+    
+        # 最终统计
+        if archive_files:
+            logger.info(f"[pack_7z_groups] Compression completed: {len(archive_files)}/{len(groups)} groups successful")
+        else:
+            logger.warning("[pack_7z_groups] No archives were created")
+    
         return archive_files
 
     # -------------------------
