@@ -58,10 +58,9 @@ int DDSSubscriberManager::init() {
 
         log_upload_manager_ = std::make_unique<LogUploadManager>();
         log_upload_manager_->init();
-        while (!log_upload_manager_->InitSuccess()) {
-            LOG(WARNING) << "log_upload_manager_.Init() failed, waiting 30s to retry Init";
-            std::this_thread::sleep_for(std::chrono::seconds(30));
-            log_upload_manager_->init();;
+        if(!log_upload_manager_->InitSuccess()) {
+            LOG(ERROR) << "log_upload_manager_.Init() failed, exit";
+            exit(-1);
         }
 
         //------ 5) 设置 Listener ------
@@ -108,20 +107,62 @@ void DDSSubscriberManager::on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsg
 }
 
 void DDSSubscriberManager::on_loguploadreq_msgs(
-    const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& log_upload_req){
+    const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& log_upload_req) {
     try {
         const std::string json_str = log_upload_req.IDCU_TspLogUploadReq();
-        LOG(INFO)<<"json_str="<<json_str;
+        LOG(INFO) << "json_str=" << json_str;
+
         nlohmann::json j = nlohmann::json::parse(json_str);
         LogUploadTask task;
+
+        // 解析必填字段（这些字段不应为null）
         task.start_time_ms = j.at("startTime").get<long>();
         task.end_time_ms   = j.at("endTime").get<long>();
-        task.file_name     = j.value("fileName", std::string{});
-        task.path          = j.value("path", std::string{});
         task.seq_no        = j.at("seqNo").get<std::string>();
-        if (log_upload_manager_) log_upload_manager_->enqueue(std::move(task));
-    } catch (const std::exception& e) {
+
+        // 处理选填字段（path和fileName）
+        // 使用安全的方式获取选填字符串字段
+        auto get_optional_string = [&j](const std::string& field_name) -> std::string {
+            if (j.contains(field_name) && !j[field_name].is_null()) {
+                return j[field_name].get<std::string>();
+            }
+            return ""; // 返回空字符串作为默认值
+        };
+
+        task.file_name = get_optional_string("fileName");
+        task.path      = get_optional_string("path");
+
+        // 验证必填字段是否有效
+        if (task.seq_no.empty()) {
+            LOG(ERROR) << "[LogUpload] seqNo is empty, discarding task";
+            return;
+        }
+
+        if (task.start_time_ms >= task.end_time_ms) {
+            LOG(ERROR) << "[LogUpload] task.start_time_ms >= task.end_time_ms, discarding task";
+            return;
+        }
+
+        // 记录任务信息（用于调试）
+        LOG(INFO) << "[LogUpload] Parsed task - seqNo: " << task.seq_no
+                  << ", startTime: " << task.start_time_ms
+                  << ", endTime: "   << task.end_time_ms
+                  << ", fileName: "  << (task.file_name.empty() ? "(empty)" : task.file_name)
+                  << ", path: "      << (task.path.empty() ? "(empty)" : task.path);
+
+        if (log_upload_manager_) {
+            log_upload_manager_->enqueue(std::move(task));
+        } else {
+            LOG(ERROR) << "[LogUpload] log_upload_manager_ is null";
+        }
+
+    } catch (const nlohmann::json::exception& e) {
+        // 专门处理JSON解析异常
         LOG(ERROR) << "[LogUpload] JSON parse error: " << e.what()
+                   << ", raw=" << log_upload_req.IDCU_TspLogUploadReq();
+    } catch (const std::exception& e) {
+        // 处理其他异常
+        LOG(ERROR) << "[LogUpload] Unexpected error: " << e.what()
                    << ", raw=" << log_upload_req.IDCU_TspLogUploadReq();
     }
 }

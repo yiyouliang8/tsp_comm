@@ -190,6 +190,7 @@ add_custom_command(
             --include-package=email
             --include-package=email.mime
             --include-package=socket
+            #--include-package=psutil
             #--include-package=pytz
             #--include-package-data=pytz=zoneinfo
             #--include-data-dir=${CMAKE_SOURCE_DIR}/sdk-aarch64-linux-gnu/site-packages/pytz/zoneinfo=zoneinfo

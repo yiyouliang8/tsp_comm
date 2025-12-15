@@ -39,7 +39,7 @@ int main(int argc, char* argv[]) {
     downloader.Init();
     if(!downloader.InitSuccess()){
         LOG(ERROR) << "downloader.Init() failed,exit";
-        return -1;
+        exit(-1);
     }
 
     LOG(INFO) << "downloader.Init() success";
