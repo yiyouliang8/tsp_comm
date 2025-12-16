@@ -79,11 +79,13 @@ int DDSSubscriberManager::init() {
 }
 
 void DDSSubscriberManager::start_log_upload(){
+     start_processing_threads();
      log_upload_manager_->start_keepalive();
      log_upload_manager_->worker_loop();
 }
 
 void DDSSubscriberManager::stop(){
+    stop_processing_threads();
     log_upload_manager_->stop();
 }
 
@@ -184,8 +186,8 @@ void DDSSubscriberManager::setup_listeners() {
             ReaderListener<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState,
                            std::function<void(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState&)>>>(
             [this](const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& data){
-                this->on_wifistate_msgs(data);
-            }, false);
+                this->on_wifistate_msgs_queue(data);
+            });
 
         wifi_reader_.value().set_listener(wifi_listener_, mask);
     }
@@ -196,9 +198,63 @@ void DDSSubscriberManager::setup_listeners() {
             ReaderListener<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq,
                            std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)>>>(
             [this](const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& data){
-                this->on_loguploadreq_msgs(data);
-            }, false);
+                this->on_loguploadreq_msgs_queue(data);
+            });
 
         log_upload_reader_.value().set_listener(log_listener_, mask);
     }
+}
+
+// ----------------------------
+// WifiState 入队
+// ----------------------------
+void DDSSubscriberManager::on_wifistate_msgs_queue(
+    const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& data)
+{
+    // 将数据推入线程安全队列
+    wifi_queue_.push(data);
+}
+
+// ----------------------------
+// LogUploadReq 入队
+// ----------------------------
+void DDSSubscriberManager::on_loguploadreq_msgs_queue(
+    const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& data)
+{
+    // 将数据推入线程安全队列
+    logupload_queue_.push(data);
+}
+
+void DDSSubscriberManager::process_wifi_queue() {
+    while (!stop_flag_) {
+        auto data = wifi_queue_.wait_pop();  // 阻塞
+
+        on_wifistate_msgs(*data);
+        if (stop_flag_) break;
+    }
+}
+
+void DDSSubscriberManager::process_logupload_queue() {
+    while (!stop_flag_) {
+        auto data = logupload_queue_.wait_pop();  // 阻塞
+
+        on_loguploadreq_msgs(*data);
+        if (stop_flag_) break;
+    }
+}
+
+void DDSSubscriberManager::start_processing_threads() {
+    stop_flag_ = false;
+    wifi_thread_ = std::thread([this]() { process_wifi_queue(); });
+    logupload_thread_ = std::thread([this]() { process_logupload_queue(); });
+}
+
+
+void DDSSubscriberManager::stop_processing_threads() {
+    stop_flag_ = true;
+    wifi_queue_.close();      // 确保 wait_pop 被唤醒
+    logupload_queue_.close(); // 同上
+
+    if (wifi_thread_.joinable()) wifi_thread_.join();
+    if (logupload_thread_.joinable()) logupload_thread_.join();
 }

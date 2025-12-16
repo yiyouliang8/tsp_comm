@@ -48,15 +48,10 @@ class ReaderListener
       public std::enable_shared_from_this<ReaderListener<T, CALLBACK_FN>> // 修复 shared_from_this
 {
 public:
-    explicit ReaderListener(CALLBACK_FN cb, bool thread_safe = false)
-        : callback_(std::move(cb)), use_lock_(thread_safe),async_executor_(nullptr)
+    explicit ReaderListener(CALLBACK_FN cb)
+        : callback_(std::move(cb))
     {
         //last_status_log_time_ = std::chrono::steady_clock::now();
-    }
-
-    // 使用异步队列（自行提供线程执行环境）
-    void SetAsyncExecutor(std::function<void(std::function<void()>)> executor) {
-        async_executor_ = std::move(executor);
     }
 
 protected:
@@ -76,28 +71,8 @@ protected:
 
             for (const auto& sample : samples) {
                 if (!sample.info().valid()) continue;
-                local_copies.push_back(sample.data());  // 拷贝数据（最安全）
+                callback_(sample.data());  // 拷贝数据（最安全）
             }
-
-            // ---- 3) 异步处理 ----
-            if (async_executor_) {
-                auto self = this->shared_from_this();
-
-                // 必须 move local_copies，否则会被销毁
-                async_executor_([self, data_vec = std::move(local_copies)]() mutable {
-                    for (auto& d : data_vec) {
-                        self->SafeCallback(d);
-                    }
-                });
-            }
-            else {
-                // ---- 4) 同步处理（仍然用本地副本） ----
-                for (const auto& d : local_copies) {
-                    SafeCallback(d);
-                }
-            }
-
-            //PrintReaderStatusIfNeeded(reader);
 
         } catch (const std::exception& e) {
             LOG(ERROR) << "[DDS ERROR] Exception in on_data_available: " << e.what();
@@ -160,64 +135,7 @@ protected:
     }
 
 private:
-    /*------------------------------------------
-     *          安全执行回调（可加锁）
-     *------------------------------------------*/
-    void SafeCallback(const T& data)
-    {
-        try {
-            if (use_lock_) {
-                // 只在锁内做最小工作：拷贝 callback 对象（轻量）
-                std::function<void(const T&)> cb_copy;
-                {
-                    std::lock_guard<std::mutex> lk(cb_mutex_);
-                    cb_copy = callback_;
-                }
-                // 在不持锁的情况下调用用户回调
-                if (cb_copy) cb_copy(data);
-            } else {
-                callback_(data);
-            }
-        } catch (const std::exception& e) {
-            LOG(ERROR) << "[DDS ERROR] Exception inside callback: " << e.what();
-        } catch (...) {
-            LOG(ERROR) << "[DDS ERROR] Unknown exception inside callback";
-        }
-    }
-
-    /*------------------------------------------
-     *         Reader 状态节流打印
-     *------------------------------------------*/
-    void PrintReaderStatusIfNeeded(dds::sub::DataReader<T>& reader)
-    {
-        auto now = std::chrono::steady_clock::now();
-        constexpr auto kInterval = std::chrono::seconds(5);
-
-        if (now - last_status_log_time_ < kInterval)
-            return;
-
-        auto cache_status = reader->datareader_cache_status();
-        auto protocol_status = reader->datareader_protocol_status();
-
-        LOG(INFO) << "[DDS Status] topic=" << reader.topic_description().name()
-                  << " cache: {"
-                  << "received=" << cache_status.sample_count()
-                  << ", dropped=" << cache_status.ownership_dropped_sample_count()
-                  << "}, protocol: {"
-                  << "received=" << protocol_status.received_sample_count()
-                  << ", out_of_order=" << protocol_status.out_of_range_rejected_sample_count()
-                  << "}";
-
-        last_status_log_time_ = now;
-    }
-
-private:
     CALLBACK_FN callback_;
-    bool use_lock_{false};
-    std::mutex cb_mutex_;
-    std::function<void(std::function<void()>)> async_executor_ = nullptr;
-
-    std::chrono::steady_clock::time_point last_status_log_time_;
 
     /*------------------------------------------
      *      辅助函数：将枚举转换为字符串
@@ -247,6 +165,69 @@ private:
         return "UNKNOWN";
     }
 };
+
+
+template<typename T>
+class ThreadSafeQueue {
+public:
+    ThreadSafeQueue() : closed_(false) {}
+
+    // 推入数据
+    void push(T item) {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (closed_) return; // 队列已关闭，不再接受新数据
+        queue_.push(std::move(item));
+        cv_.notify_one();
+    }
+
+    // 尝试非阻塞弹出
+    std::optional<T> try_pop() {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (queue_.empty()) return {};
+        T item = std::move(queue_.front());
+        queue_.pop();
+        return item;
+    }
+
+    // 阻塞等待弹出，如果队列关闭且为空，返回空 optional
+    std::optional<T> wait_pop() {
+        std::unique_lock<std::mutex> lk(mutex_);
+        cv_.wait(lk, [this]{ return closed_ || !queue_.empty(); });
+
+        if (queue_.empty()) {
+            // 队列关闭且空
+            return {};
+        }
+
+        T item = std::move(queue_.front());
+        queue_.pop();
+        return item;
+    }
+
+    // 关闭队列，并唤醒所有阻塞 wait_pop
+    void close() {
+        std::lock_guard<std::mutex> lk(mutex_);
+        closed_ = true;
+        cv_.notify_all();
+    }
+
+    bool empty() const {
+        std::lock_guard<std::mutex> lk(mutex_);
+        return queue_.empty();
+    }
+
+    bool closed() const {
+        std::lock_guard<std::mutex> lk(mutex_);
+        return closed_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::condition_variable cv_;
+    std::queue<T> queue_;
+    bool closed_;
+};
+
 
 class DDSSubscriberManager {
 public:
@@ -282,6 +263,15 @@ public:
 
     void on_loguploadreq_msgs(
         const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& log_upload_req);
+
+    void process_wifi_queue();
+
+    void process_logupload_queue();
+
+    void start_processing_threads();    
+
+    void stop_processing_threads();
+
 private:
     // -----------------------
     // 查找 DataReader (XML 查找)
@@ -316,20 +306,7 @@ private:
         return code;
     }
 
-    std::string get_current_default_gateway() 
-    {
-        std::string gateway;
-        FILE* pipe = popen("ip route show default | awk '/default/ {print $3}'", "r");
-        if (pipe) {
-            char buffer[128];
-            if (fgets(buffer, sizeof(buffer), pipe)) {
-                gateway = buffer;
-                if (!gateway.empty() && gateway.back() == '\n') gateway.pop_back();
-            }
-            pclose(pipe);
-        }
-        return gateway;
-    }
+
 
 private:
     dds::core::StringSeq config_file_;
@@ -357,9 +334,17 @@ private:
     std::function<void(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState&)> wifi_callback_;
     std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)> log_upload_callback_;
 
+    // 队列
+    ThreadSafeQueue<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState> wifi_queue_;
+    ThreadSafeQueue<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq> logupload_queue_;
+
+    // 现有回调，改成从队列取
+    void on_wifistate_msgs_queue(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& data);
+    void on_loguploadreq_msgs_queue(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq& data);
+    std::atomic<bool> stop_flag_{false};
+    std::thread wifi_thread_;
+    std::thread logupload_thread_;
     // 类成员变量，替代原来的局部常量
-    const std::string eth06_gateway_   = "172.16.6.16";
-    const std::string default_gateway_ = "172.16.3.5";
     std::unique_ptr<LogUploadManager> log_upload_manager_;
 
 };
