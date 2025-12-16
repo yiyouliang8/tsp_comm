@@ -112,9 +112,16 @@ int main(int argc, char *argv[]) {
     FLAGS_logtostderr     = false;
     FLAGS_alsologtostderr = false;
     FLAGS_log_prefix      = false;
+    FLAGS_log_dir         = "";
+
     //FLAGS_max_log_size    = 10;  // 10MB
     FLAGS_stop_logging_if_full_disk = true;
     google::InitGoogleLogging(app_name.c_str());
+    // 禁用所有默认输出
+    google::SetLogDestination(google::GLOG_INFO, "");
+    google::SetLogDestination(google::GLOG_WARNING, "");
+    google::SetLogDestination(google::GLOG_ERROR, "");
+    google::SetLogDestination(google::GLOG_FATAL, "");
 
     // 单例 sink，注意这里不要调用构造函数
     auto& sink = glog_python_logging::DailyRollingLogSink::Instance(app_name, log_dir);
