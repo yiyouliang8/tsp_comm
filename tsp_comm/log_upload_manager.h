@@ -28,6 +28,7 @@ struct LogUploadTask {
     std::string file_name;
     std::string path;
     std::string seq_no;
+    bool wifi_available=false;
 };
 
 // ---------------------------

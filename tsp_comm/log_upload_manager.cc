@@ -68,6 +68,8 @@ int LogUploadManager::process_log_upload_impl(const LogUploadTask& task) {
     // 4) 调用 Python upload_logs（真实调用点）
     py::object result = py::none();
     try {
+        log_uploader_impl_instance_.attr("set_wifi_status")(task.wifi_available);
+
         result = log_uploader_impl_instance_.attr("upload_logs")(
             task.start_time_ms,
             task.end_time_ms,

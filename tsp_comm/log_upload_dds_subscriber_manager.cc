@@ -89,9 +89,16 @@ void DDSSubscriberManager::stop(){
     log_upload_manager_->stop();
 }
 
+void DDSSubscriberManager::set_wifi_avaliable(bool wifi_avaliable){
+    this->wifi_avaliable_ = wifi_avaliable;
+}
+bool DDSSubscriberManager::get_wifi_avaliable(){
+    return this->wifi_avaliable_;
+}
+
+
 void DDSSubscriberManager::on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& wifi_state){
-    //std::string current_gw = get_current_default_gateway();
-    bool connected = false;
+
     auto val = wifi_state.IDCU_WifiCnctSts();
     if( val == IDCU_ADCU::WIFI::WifiStateMsgs::IDCU_WifiCnctSts::VDC_Wifi_Connected 
         ||  val == IDCU_ADCU::WIFI::WifiStateMsgs::IDCU_WifiCnctSts::Other_Wifi_Connected 
@@ -99,11 +106,14 @@ void DDSSubscriberManager::on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsg
     {
         LOG(INFO)<<"wifi_state="<<static_cast<int>(val);
         if (log_upload_manager_) {
-            log_upload_manager_->set_wifi_status(true);
+            //log_upload_manager_->set_wifi_status(true);
+            set_wifi_avaliable(true);
         }
+        
     }else{
         if (log_upload_manager_) {
-            log_upload_manager_->set_wifi_status(false);
+            //log_upload_manager_->set_wifi_status(false);
+            set_wifi_avaliable(false);
         }
     }
 }
@@ -145,12 +155,14 @@ void DDSSubscriberManager::on_loguploadreq_msgs(
             return;
         }
 
+        task.wifi_available = get_wifi_avaliable();
         // 记录任务信息（用于调试）
         LOG(INFO) << "[LogUpload] Parsed task - seqNo: " << task.seq_no
-                  << ", startTime: " << task.start_time_ms
-                  << ", endTime: "   << task.end_time_ms
-                  << ", fileName: "  << (task.file_name.empty() ? "(empty)" : task.file_name)
-                  << ", path: "      << (task.path.empty() ? "(empty)" : task.path);
+                  << ", startTime: "      << task.start_time_ms
+                  << ", endTime: "        << task.end_time_ms
+                  << ", wifi_available: " << task.wifi_available
+                  << ", fileName: "       << (task.file_name.empty() ? "(empty)" : task.file_name)
+                  << ", path: "           << (task.path.empty() ? "(empty)" : task.path);
 
         if (log_upload_manager_) {
             log_upload_manager_->enqueue(std::move(task));
@@ -228,18 +240,17 @@ void DDSSubscriberManager::on_loguploadreq_msgs_queue(
 void DDSSubscriberManager::process_wifi_queue() {
     while (!stop_flag_) {
         auto data = wifi_queue_.wait_pop();  // 阻塞
-
-        on_wifistate_msgs(*data);
         if (stop_flag_) break;
+        on_wifistate_msgs(*data);
     }
 }
 
 void DDSSubscriberManager::process_logupload_queue() {
     while (!stop_flag_) {
         auto data = logupload_queue_.wait_pop();  // 阻塞
-
-        on_loguploadreq_msgs(*data);
         if (stop_flag_) break;
+        on_loguploadreq_msgs(*data);
+
     }
 }
 

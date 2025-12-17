@@ -44,8 +44,7 @@ rtiddsgen -language c++11 -example armv8Linux4gcc7.3.0  idl/log_upload.idl
 */
 template <typename T, typename CALLBACK_FN>
 class ReaderListener 
-    : public dds::sub::NoOpDataReaderListener<T>,
-      public std::enable_shared_from_this<ReaderListener<T, CALLBACK_FN>> // 修复 shared_from_this
+    : public dds::sub::NoOpDataReaderListener<T>
 {
 public:
     explicit ReaderListener(CALLBACK_FN cb)
@@ -64,11 +63,6 @@ protected:
             // ---- 1) 快速 take 样本 ----
             dds::sub::LoanedSamples<T> samples = reader.take();
 
-            // ---- 2) 将有效样本拷贝到独立 vector ----
-            //      避免 sample.data() 在 LoanedSamples 生命周期结束后失效
-            std::vector<T> local_copies;
-            local_copies.reserve(samples.length());
-
             for (const auto& sample : samples) {
                 if (!sample.info().valid()) continue;
                 callback_(sample.data());  // 拷贝数据（最安全）
@@ -80,7 +74,6 @@ protected:
             LOG(ERROR) << "[DDS ERROR] Unknown exception in on_data_available.";
         }
     }
-
 
     /*------------------------------------------
      *         QoS 不兼容
@@ -168,43 +161,52 @@ private:
 
 
 template<typename T>
-class ThreadSafeQueue {
+class RingBufferQueue {
 public:
-    ThreadSafeQueue() : closed_(false) {}
+    explicit RingBufferQueue(size_t capacity)
+        : buffer_(capacity), capacity_(capacity), head_(0), tail_(0), size_(0), closed_(false) {}
 
-    // 推入数据
+    // 推入数据，如果满了覆盖最老的数据
     void push(T item) {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (closed_) return; // 队列已关闭，不再接受新数据
-        queue_.push(std::move(item));
+        if (closed_) return;
+
+        buffer_[tail_] = std::move(item);
+        tail_ = (tail_ + 1) % capacity_;
+
+        if (size_ < capacity_) {
+            ++size_;
+        } else {
+            // 队列满，覆盖最老的数据
+            head_ = (head_ + 1) % capacity_;
+        }
+
         cv_.notify_one();
     }
 
-    // 尝试非阻塞弹出
+    // 非阻塞弹出最老的数据
     std::optional<T> try_pop() {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (queue_.empty()) return {};
-        T item = std::move(queue_.front());
-        queue_.pop();
+        if (size_ == 0) return {};
+        T item = std::move(buffer_[head_]);
+        head_ = (head_ + 1) % capacity_;
+        --size_;
         return item;
     }
 
-    // 阻塞等待弹出，如果队列关闭且为空，返回空 optional
+    // 阻塞弹出最老的数据，如果队列关闭且为空返回空 optional
     std::optional<T> wait_pop() {
         std::unique_lock<std::mutex> lk(mutex_);
-        cv_.wait(lk, [this]{ return closed_ || !queue_.empty(); });
+        cv_.wait(lk, [this]{ return closed_ || size_ > 0; });
 
-        if (queue_.empty()) {
-            // 队列关闭且空
-            return {};
-        }
+        if (size_ == 0) return {}; // 队列关闭且为空
 
-        T item = std::move(queue_.front());
-        queue_.pop();
+        T item = std::move(buffer_[head_]);
+        head_ = (head_ + 1) % capacity_;
+        --size_;
         return item;
     }
 
-    // 关闭队列，并唤醒所有阻塞 wait_pop
     void close() {
         std::lock_guard<std::mutex> lk(mutex_);
         closed_ = true;
@@ -213,7 +215,7 @@ public:
 
     bool empty() const {
         std::lock_guard<std::mutex> lk(mutex_);
-        return queue_.empty();
+        return size_ == 0;
     }
 
     bool closed() const {
@@ -221,11 +223,23 @@ public:
         return closed_;
     }
 
+    size_t size() const {
+        std::lock_guard<std::mutex> lk(mutex_);
+        return size_;
+    }
+
+    size_t capacity() const { return capacity_; }
+
 private:
+    std::vector<T> buffer_;
+    size_t capacity_;
+    size_t head_;
+    size_t tail_;
+    size_t size_;
+    bool closed_;
+
     mutable std::mutex mutex_;
     std::condition_variable cv_;
-    std::queue<T> queue_;
-    bool closed_;
 };
 
 
@@ -234,7 +248,7 @@ public:
     DDSSubscriberManager(const dds::core::StringSeq& config_file,
                          const std::string& participant_name)
         : config_file_(config_file),
-          participant_name_(participant_name) {}
+          participant_name_(participant_name),wifi_queue_(100), logupload_queue_(50) {}
 
     // -----------------------
     // 设置 topic 回调
@@ -306,7 +320,8 @@ private:
         return code;
     }
 
-
+    void set_wifi_avaliable(bool wifi_avaliable);
+    bool get_wifi_avaliable();
 
 private:
     dds::core::StringSeq config_file_;
@@ -335,8 +350,10 @@ private:
     std::function<void(const IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq&)> log_upload_callback_;
 
     // 队列
-    ThreadSafeQueue<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState> wifi_queue_;
-    ThreadSafeQueue<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq> logupload_queue_;
+    RingBufferQueue<IDCU_ADCU::WIFI::WifiStateMsgs::WifiState> wifi_queue_;
+    RingBufferQueue<IDCU_ADCU::LogUpload::LogUploadReqMsgs::LogUploadReq> logupload_queue_;
+
+    bool wifi_avaliable_ = false;
 
     // 现有回调，改成从队列取
     void on_wifistate_msgs_queue(const IDCU_ADCU::WIFI::WifiStateMsgs::WifiState& data);
