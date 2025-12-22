@@ -30,10 +30,10 @@ int CalibrationParamUploadDownload::init(){
     const std::string app_name = "calibration_param_upload_download";
     const std::string log_dir = "/log/rox";
 
-    auto& sink = glog_python_logging::DailyRollingLogSink::Instance(app_name, log_dir);
-    google::AddLogSink(&sink);
+    auto sink = glog_python_logging::DailyRollingLogSink::InstancePtr(app_name, log_dir);
+
     // °ó¶¨ Python logging µ½ glog
-    LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink.CurrentLogFile();
+    LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink->CurrentLogFile();
 
 
     bInitSuccess_ = false;

@@ -104,17 +104,13 @@ void DDSSubscriberManager::on_wifistate_msgs(const IDCU_ADCU::WIFI::WifiStateMsg
         ||  val == IDCU_ADCU::WIFI::WifiStateMsgs::IDCU_WifiCnctSts::Other_Wifi_Connected 
     )
     {
-        LOG(INFO)<<"wifi_state="<<static_cast<int>(val);
-        if (log_upload_manager_) {
-            //log_upload_manager_->set_wifi_status(true);
-            set_wifi_avaliable(true);
-        }
-        
+        //LOG(INFO)<<"wifi_state="<<static_cast<int>(val);
+        set_wifi_avaliable(true);
+
+        //log_upload_manager_->set_wifi_status(true);
     }else{
-        if (log_upload_manager_) {
-            //log_upload_manager_->set_wifi_status(false);
-            set_wifi_avaliable(false);
-        }
+         //log_upload_manager_->set_wifi_status(false);
+         set_wifi_avaliable(false);
     }
 }
 
@@ -185,12 +181,15 @@ void DDSSubscriberManager::on_loguploadreq_msgs(
 // 设置 Listener
 // -----------------------
 void DDSSubscriberManager::setup_listeners() {
+    //const auto mask =
+    //    dds::core::status::StatusMask::data_available() |
+    //    dds::core::status::StatusMask::requested_incompatible_qos() |
+    //    dds::core::status::StatusMask::subscription_matched() |
+    //    dds::core::status::StatusMask::sample_lost() |
+    //    dds::core::status::StatusMask::sample_rejected();
     const auto mask =
         dds::core::status::StatusMask::data_available() |
-        dds::core::status::StatusMask::requested_incompatible_qos() |
-        dds::core::status::StatusMask::subscription_matched() |
-        dds::core::status::StatusMask::sample_lost() |
-        dds::core::status::StatusMask::sample_rejected();
+        dds::core::status::StatusMask::subscription_matched() ;
 
     // Wifi
     if (wifi_reader_.has_value()) {

@@ -124,10 +124,10 @@ int main(int argc, char *argv[]) {
     google::SetLogDestination(google::GLOG_FATAL, "");
 
     // 单例 sink，注意这里不要调用构造函数
-    auto& sink = glog_python_logging::DailyRollingLogSink::Instance(app_name, log_dir);
-    google::AddLogSink(&sink);
+    auto sink = glog_python_logging::DailyRollingLogSink::InstancePtr(app_name, log_dir);
+
     // 绑定 Python logging 到 glog
-    LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink.CurrentLogFile();
+    LOG(INFO) << "[LOG INIT] Glog initialized, log file: " << sink->CurrentLogFile();
 
     /* Uncomment this to turn on additional logging    
     rti::config::Logger::instance().verbosity(rti::config::Verbosity::STATUS_ALL);
@@ -143,7 +143,7 @@ int main(int argc, char *argv[]) {
     LOG(INFO) << "[CONFIG] Log Directory: " << config.log_dir;
     LOG(INFO) << "[CONFIG] DDS Config File: " << config.config_file;
     LOG(INFO) << "[CONFIG] Participant Name: " << config.participant_name;
-    LOG(INFO) << "[LOG INIT] Log file: " << sink.CurrentLogFile();
+
 
     dds::core::StringSeq config_files = {{config.config_file}};
     g_dds_manager = std::make_shared<DDSSubscriberManager>(config_files,
@@ -160,7 +160,7 @@ int main(int argc, char *argv[]) {
     // 阻塞直到收到 SIGINT 或 SIGTERM
     //g_dds_manager->wait_for_shutdown();
 
-    google::RemoveLogSink(&sink);
+    google::RemoveLogSink(sink);
     google::ShutdownGoogleLogging();
 }
 

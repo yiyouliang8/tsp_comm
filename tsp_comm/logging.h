@@ -18,12 +18,25 @@ namespace glog_python_logging {
 class DailyRollingLogSink : public google::LogSink {
 public:
     // 获取单例
-    static DailyRollingLogSink& Instance(const std::string& app_name = "app",
-                                         const std::string& log_dir = "./log") 
-    {
-        static DailyRollingLogSink instance(app_name, log_dir);
-        return instance;
+    static DailyRollingLogSink* InstancePtr(const std::string& app_name,const std::string& log_dir="/log/rox/") {
+        static std::atomic<DailyRollingLogSink*> instance{nullptr};
+        static std::mutex init_mutex;
+        
+        DailyRollingLogSink* tmp = instance.load(std::memory_order_acquire);
+        if (tmp == nullptr) {
+            std::lock_guard<std::mutex> lock(init_mutex);
+            tmp = instance.load(std::memory_order_relaxed);
+            if (tmp == nullptr) {
+                tmp = new DailyRollingLogSink(app_name, log_dir);
+                instance.store(tmp, std::memory_order_release);
+
+                // 注册到glog
+                google::AddLogSink(tmp);
+            }
+        }
+        return tmp;
     }
+
 
     // 删除拷贝构造和赋值
     DailyRollingLogSink(const DailyRollingLogSink&) = delete;
@@ -38,24 +51,39 @@ public:
     void send(google::LogSeverity severity, const char* full_filename, const char* base_filename,
               int line, const struct ::tm* tm_time, const char* message, size_t message_len) override
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        CheckDateOrSizeRollOver(tm_time);
+        // 尝试获取锁，如果失败直接返回，不记录任何内容
+        std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+        if (!lock.owns_lock()) {
+            // 只记录跳过次数，但不要输出到stderr（可能引起递归）
+            static std::atomic<int> skip_count{0};
+            skip_count.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
 
-        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-        int milli = static_cast<int>(now_ms % 1000);
+        try {
+            CheckDateOrSizeRollOver(tm_time);
 
-        std::ostringstream oss;
-        oss << "[" << std::put_time(tm_time, "%Y-%m-%d %H:%M:%S")
-            << "." << std::setw(3) << std::setfill('0') << milli << "]"
-            << " [" << SeverityName(severity) << "]"
-            << " [TID:" << std::this_thread::get_id() << "]"
-            << " [" << base_filename << ":" << line << "] "
-            << std::string(message, message_len) << "\n";
+            auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            int milli = static_cast<int>(now_ms % 1000);
 
-        if (log_file_) {
-            fwrite(oss.str().c_str(), 1, oss.str().size(), log_file_);
-            fflush(log_file_);
+            std::ostringstream oss;
+            oss << "[" << std::put_time(tm_time, "%Y-%m-%d %H:%M:%S")
+                << "." << std::setw(3) << std::setfill('0') << milli << "]"
+                << " [" << SeverityName(severity) << "]"
+                << " [TID:" << std::this_thread::get_id() << "]"
+                << " [" << base_filename << ":" << line << "] "
+                << std::string(message, message_len) << "\n";
+
+            if (log_file_) {
+                fwrite(oss.str().c_str(), 1, oss.str().size(), log_file_);
+                fflush(log_file_);
+            }
+        } catch (const std::exception& e) {
+            // 即使日志记录失败，也不要在日志回调中抛出异常
+            // 可以输出到stderr，但这是最后的手段
+            const char* error_msg = "[LOGGER] Failed to write log entry\n";
+            fwrite(error_msg, 1, strlen(error_msg), stderr);
         }
     }
 

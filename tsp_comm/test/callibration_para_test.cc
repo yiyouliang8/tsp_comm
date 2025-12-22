@@ -9,8 +9,8 @@ void signal_handler_main(int sig) {
 int main(int argc,char *argv[]){
     std::signal(SIGINT,  signal_handler_main);
     std::signal(SIGTERM, signal_handler_main);
-    auto interface  = rox::tsp_comm::ICalibrationParamUploadDownloadInterface::GetInstance();
     google::InitGoogleLogging("CalibrationParamUploadDownload");
+    auto interface  = rox::tsp_comm::ICalibrationParamUploadDownloadInterface::GetInstance();
 
     interface->init();
     std::string outMd5;

@@ -48,47 +48,52 @@ std::string LogUploadManager::vectorToHexString(const std::vector<char>& data) {
 }
 
 int LogUploadManager::process_log_upload_impl(const LogUploadTask& task) {
-    //LOG(INFO) << "[process_log_upload_impl] processing seqNo=" << task.seq_no
-    //          << " start=" << task.start_time_ms << " end=" << task.end_time_ms;
+    LOG(INFO) << "[process_log_upload_impl] processing seqNo=" << task.seq_no;
 
     // 快速防御
     if (log_uploader_impl_instance_.is_none()) {
         LOG(ERROR) << "[C++] log_uploader_impl_instance_ invalid (none)";
         return -1;
     }
-    //LOG(INFO) << "[DEBUG] about to try";
 
-    // 1) 获取 GIL（必须在任何线程里调用 Python 前获取）
-    //LOG(INFO) << "[DEBUG] about to acquire GIL";
-    py::gil_scoped_acquire gil;
-    //LOG(INFO) << "[DEBUG] acquired GIL";
- 
-    LOG(INFO) << "[process_log_upload_impl] begin call upload_logs";
-
-    // 4) 调用 Python upload_logs（真实调用点）
-    py::object result = py::none();
-    try {
-        log_uploader_impl_instance_.attr("set_wifi_status")(task.wifi_available);
-
-        result = log_uploader_impl_instance_.attr("upload_logs")(
-            task.start_time_ms,
-            task.end_time_ms,
-            task.file_name,
-            task.path,
-            task.seq_no
-        );
-    } catch (const py::error_already_set &e_call) {
-        // 捕获 Python 调用抛出的异常，打印详细 traceback
-        LOG(ERROR) << "[C++] Python exception during upload_logs: " << e_call.what();
+    int result = -1;
+    
+    // 使用独立的GIL作用域
+    {
+        py::gil_scoped_acquire gil;
+        
         try {
-            py::object tb = py::module::import("traceback").attr("format_exc")();
-            std::string tb_str = std::string(py::str(tb));
-            LOG(ERROR) << "[C++] Python traceback:\n" << tb_str;
-        } catch (const std::exception &ex) {
-            LOG(ERROR) << "[C++] Failed to fetch Python traceback: " << ex.what();
+            log_uploader_impl_instance_.attr("set_wifi_status")(task.wifi_available);
+
+            // 调用Python函数 - 使用call_guard确保GIL
+            py::object py_result = log_uploader_impl_instance_.attr("upload_logs")(
+                task.start_time_ms,
+                task.end_time_ms,
+                task.file_name,
+                task.path,
+                task.seq_no
+            );
+            
+            // 如果Python函数有返回值，可以在这里处理
+            result = 0; // 假设成功
+            
+        } catch (const py::error_already_set &e) {
+            LOG(ERROR) << "[C++] Python exception during upload_logs: " << e.what();
+            try {
+                py::object tb = py::module::import("traceback").attr("format_exc")();
+                std::string tb_str = std::string(py::str(tb));
+                LOG(ERROR) << "[C++] Python traceback:\n" << tb_str;
+            } catch (...) {
+                // 忽略traceback获取失败
+            }
+            result = -1;
+        } catch (const std::exception &e) {
+            LOG(ERROR) << "[C++] C++ exception: " << e.what();
+            result = -1;
         }
-        return -1;
-    }
+    } // GIL自动释放
+    
+    return result;
 }
 
 void LogUploadManager::set_wifi_status(bool wifi_available){
@@ -305,14 +310,19 @@ void LogUploadManager::worker_loop() {
         LogUploadTask task;
         {
             std::unique_lock<std::mutex> lk(mutex_);
-            cv_.wait(lk, [this]() { return stop_flag_.load() || !queue_.empty(); });
+            // 使用500ms超时等待，避免永久阻塞
+            if (!cv_.wait_for(lk, std::chrono::milliseconds(500), 
+                [this]() { return stop_flag_.load() || !queue_.empty(); })) {
+                // 超时，检查是否需要继续
+                if (stop_flag_.load()) break;
+                continue; // 继续等待
+            }
 
             if (stop_flag_.load() && queue_.empty()) break;
             if (queue_.empty()) continue;
 
             // ---- 有任务，表示上传开始 ----
             uploading_.store(true);
-
             task = std::move(queue_.front());
             queue_.pop();
         }
@@ -339,14 +349,9 @@ void LogUploadManager::worker_loop() {
         }
 
         if (no_more_tasks) {
-            // 唤醒 keepalive 线程进入收尾阶段
-            {
-                //std::unique_lock<std::mutex> lk(mutex_keepalive_);
-                uploading_.store(false);
-                cv_keepalive_.notify_one();
-            }
+            uploading_.store(false);
+            cv_keepalive_.notify_one();
         }
-
 
         if (rc == 0)
             LOG(INFO) << "[LogUploadManager] upload success seqNo=" << task.seq_no;
