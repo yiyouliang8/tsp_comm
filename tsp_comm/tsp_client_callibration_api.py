@@ -77,6 +77,14 @@ class APIClient:
 
         self._env = env
         self._region = region;
+
+        self._IVBYTE = b'\x00' * 16
+        if self._region != 'domestic':
+            # 这个十六进制字符串是正确的32字符（16字节）
+            self._IVBYTE = bytes.fromhex('cbda4deec41dd59bede2a1bbd9de1af4')
+        else:
+            self._IVBYTE = b'\x00' * 16
+
         logger.info('Current env is %s', self._env)
         logger.info('Current region is %s', self._region)
 
@@ -248,7 +256,7 @@ class APIClient:
                 }
             )
         else:
-            sign_content = _aes128cbc_encrypt(self._key, content).hex().encode()
+            sign_content = _aes128cbc_encrypt(self._key, content, iv=self._IVBYTE).hex().encode()
             sign = hashlib.md5(sign_content).hexdigest().upper()
             headers.update(
                 {
