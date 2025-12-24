@@ -420,12 +420,14 @@ class APIClient:
 
         if not prepare_result or not prepare_result.keys():
             logger.error("[ERROR] _get_or_post_with_auth() 返回空结果")
+            self._delete_file_on_error(filepath)
             return
         logger.info('Prepare result: %s', prepare_result)
         # 校验字段
         for key in ("uploadUrl", "seqNo", "fileId"):
             if not prepare_result.get(key):
                 logger.error(f"tsp response missing or empty: {key}")
+                self._delete_file_on_error(filepath)
                 return
 
         upload_url = prepare_result["uploadUrl"]
@@ -595,6 +597,19 @@ class APIClient:
 
     def request_time_invalid(self):
         return self._request_time_invalid
+
+    def _delete_file_on_error(self, filepath: pathlib.Path):
+        """
+        在错误发生时删除文件
+        """
+        try:
+            if filepath.exists():
+                os.remove(filepath)
+                logger.info(f"Deleted file {filepath} due to error")
+            else:
+                logger.warning(f"File {filepath} does not exist, nothing to delete")
+        except Exception as e:
+            logger.error(f"Failed to delete file {filepath}: {e}")
 
 '''
 if __name__ == '__main__':
