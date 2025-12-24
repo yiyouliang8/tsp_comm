@@ -61,7 +61,7 @@ public:
         }
 
         try {
-            CheckDateOrSizeRollOver(tm_time);
+            CheckSizeRollOver(tm_time);
 
             auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();
@@ -88,8 +88,6 @@ public:
     }
 
     void CleanOldLogs() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        
         std::vector<std::pair<time_t, std::string>> log_files;
         
         // 扫描日志目录
@@ -210,16 +208,14 @@ private:
         OpenLogFile();
     }
 
-    void CheckDateOrSizeRollOver(const struct tm* tm_time) {
+    void CheckSizeRollOver(const struct tm* tm_time) {
         char datebuf[32];
         std::strftime(datebuf, sizeof(datebuf),"%Y%m%d", tm_time);
         std::string cur_date(datebuf);
 
         bool need_roll = false;
-        if (cur_date != current_date_) {
-            current_date_ = cur_date;
-            need_roll = true;
-        } else if (log_file_ && GetFileSize(current_filename_) > max_file_size_bytes_) {
+
+        if (log_file_ && GetFileSize(current_filename_) > max_file_size_bytes_) {
             need_roll = true;
         }
 
