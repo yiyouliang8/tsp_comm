@@ -87,7 +87,7 @@ int MapConfigFileDownloaderWrapper::Init() {
 
     LOG(INFO) << "vin_        = " << vin_ << "\n"
               << "sn_         = " << sn_ << "\n"
-              << "com_key_    = " << com_key_ << "\n"
+              //<< "com_key_    = " << com_key_ << "\n"
               << "env_        = " << env_ << "\n"
               << "region_     = " << region_;
 

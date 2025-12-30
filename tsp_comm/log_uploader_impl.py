@@ -181,14 +181,14 @@ class LogUploaderImpl:
             module_map = self.find_log_packages(dir_path=d)
             for module, files in module_map.items():
                 for path, ts_start, ts_end in files:
-                    logger.info(f"find_logs_by_range path    ={path}")
-                    logger.info(f"find_logs_by_range ts_start={ts_start}")
-                    logger.info(f"find_logs_by_range ts_end  ={ts_end}")
+                    #logger.info(f"find_logs_by_range path    ={path}")
+                    #logger.info(f"find_logs_by_range ts_start={ts_start}")
+                    #logger.info(f"find_logs_by_range ts_end  ={ts_end}")
                     if ts_start is None or ts_end is None:
                         continue  # 如果时间无效，跳过该文件
                     if ts_start <= end_time_local and ts_end >= start_time_local:
                         matched.append(path)
-                        logger.info(f"find_logs_by_range matched path    ={path}")
+                        #logger.info(f"find_logs_by_range matched path    ={path}")
 
         return matched
 

@@ -199,7 +199,7 @@ int LogUploadManager::init(){
 
     LOG(INFO) << "vin_        = " << vin_ << "\n"
               << "sn_         = " << sn_ << "\n"
-              << "com_key_    = " << com_key_ << "\n"
+              //<< "com_key_    = " << com_key_ << "\n"
               << "env_        = " << env_ << "\n"
               << "region_     = " << region_;
 
@@ -373,7 +373,7 @@ void LogUploadManager::keepalive_loop() {
            if (stop_flag_.load()) break;
         }
 
-        LOG(INFO) << "[LogUploadManager] keepalive: enter active-mode (periodic true)";
+        //LOG(INFO) << "[LogUploadManager] keepalive: enter active-mode (periodic true)";
 
         // ====== 阶段 1：只要任务没结束就周期性发送 true ======
         while (!stop_flag_.load()) {
@@ -383,7 +383,7 @@ void LogUploadManager::keepalive_loop() {
                 if (tbox_controller_) {
                     try { tbox_controller_->SetTboxWakeupEnabled(true); } catch (...) {}
                 }
-                LOG(INFO) << "[LogUploadManager] send SetTboxWakeupEnabled true";
+                //LOG(INFO) << "[LogUploadManager] send SetTboxWakeupEnabled true";
                 std::this_thread::sleep_for(std::chrono::milliseconds(keepalive_ms_));
                 continue;   // 继续 active 模式
             }
