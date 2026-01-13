@@ -82,7 +82,8 @@ int CalibrationParamUploadDownload::init(){
         return -1; 
     }
     //valid_utc 过期判断
-    com_key_ = vectorToHexString(value);
+    //com_key_ = vectorToHexString(value);
+    com_key_ = value;
 
     memset(value.data(), 0, value.size());
     iRet = mInterface_->GetVehicleConfiguration(value);
@@ -100,6 +101,7 @@ int CalibrationParamUploadDownload::init(){
               //<< "com_key_    = " << com_key_ << "\n"
               << "env_        = " << env_ << "\n"
               << "region_     = " << region_;
+
 
     try {
         //py::gil_scoped_acquire gil;
@@ -130,11 +132,15 @@ int CalibrationParamUploadDownload::init(){
     try {
         //py::gil_scoped_acquire gil;
         // 使用位置参数实例化 Python 类
+        py::bytes py_key = py::bytes(
+            reinterpret_cast<const char*>(com_key_.data()),
+            com_key_.size()
+        );
         py_callibration_parameter_uploaddownload_instance_ = py_callibration_parameter_uploaddownload_class_(
             "vin"_a = vin_,
             "sn"_a = sn_,
             "env"_a = env_,
-            "key"_a = py::bytes(com_key_),
+            "key"_a = py_key,
             "region"_a = region_,
             "debug_mode"_a = false
         );
@@ -149,6 +155,26 @@ int CalibrationParamUploadDownload::init(){
     LOG(INFO) << "CalibrationParamUploadDownload Init() Success";
     return 0;
 }
+
+std::vector<uint8_t> CalibrationParamUploadDownload::hex_to_bytes(const std::string& hex_str){
+    std::vector<uint8_t> bytes;
+    
+    if (hex_str.length() % 2 != 0) {
+        throw std::runtime_error("Hex string must have even length");
+    }
+    
+    for (size_t i = 0; i < hex_str.length(); i += 2) {
+        std::string byte_str = hex_str.substr(i, 2);
+        unsigned int byte;
+        std::stringstream ss;
+        ss << std::hex << byte_str;
+        ss >> byte;
+        bytes.push_back(static_cast<uint8_t>(byte));
+    }
+
+    return bytes;
+}
+
 
 int CalibrationParamUploadDownload::calibrationParamUpload(
     const std::string& compressedFilePath,

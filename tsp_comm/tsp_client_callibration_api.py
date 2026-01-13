@@ -88,11 +88,12 @@ class APIClient:
         logger.info('Current env is %s', self._env)
         logger.info('Current region is %s', self._region)
 
+
         self._vin = vin
         self._sn  = sn
         self._key = key
         self._debug_mode = debug_mode
-
+        #logger.info('Current _key is %s', self._key)
         # 初始化URL
         self._init_urls()
 
@@ -274,10 +275,10 @@ class APIClient:
 
             if method == 'get':
                 logger.debug('GET from %s, header=%s, params=%s', url, headers, content)
-                resp = session.get(url, headers=headers, params=content)
+                resp = session.get(url, headers=headers, params=content, timeout=(30, 60))
             elif method == 'post':
                 logger.debug('POST to %s, header=%s, body=%s', url, headers, content)
-                resp = session.post(url, headers=headers, data=content)
+                resp = session.post(url, headers=headers, data=content, timeout=(30, 60))
             else:
                 logger.error(f'Not supported method: {method}')
                 return None

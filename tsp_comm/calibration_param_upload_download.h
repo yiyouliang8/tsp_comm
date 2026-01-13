@@ -34,6 +34,7 @@ public:
 
      std::string vectorToASCIIString(const std::vector<char>& data);
      std::string vectorToHexString(const std::vector<char>& data);
+     std::vector<uint8_t> hex_to_bytes(const std::string& hex_str);
 
     enum class RegionType : uint8_t {
         Domestic      = 0x00,  // 0
@@ -61,7 +62,7 @@ private:
     std::string      sn_;
     std::string      env_;
     std::string      region_;
-    std::string      com_key_{128, '\0'};
+    std::vector<char> com_key_{128, '\0'};
     pybind11::object py_callibration_parameter_uploaddownload_class_     = py::none();
     pybind11::object py_callibration_parameter_uploaddownload_instance_  = py::none();
 
