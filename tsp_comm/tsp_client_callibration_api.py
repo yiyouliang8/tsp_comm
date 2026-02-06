@@ -94,6 +94,8 @@ class APIClient:
         self._key = key
         self._debug_mode = debug_mode
         #logger.info('Current _key is %s', self._key)
+        self.ensure_ca_symlink()
+        
         # 初始化URL
         self._init_urls()
 
@@ -102,6 +104,28 @@ class APIClient:
 
         if len(self._key) != 16:
             logging.error('Key length must be 16, this key will not work.')
+
+    def ensure_ca_symlink(self):
+        """
+        确保 link_path 是指向 target_path 的软链接。
+        如果不是软链接，或软链接指向错误，会重新创建软链接。
+        """
+        link_path = "/app/qcraft/external/rox_tsp_comm_sdk/certifi/cacert.pem"
+        target_path = "/etc/ssl/certs/ca-certificates.crt"
+        
+        # 确保目录存在
+        os.makedirs(os.path.dirname(link_path), exist_ok=True)
+
+        # 判断是否需要创建或更新软链接
+        if not os.path.islink(link_path) or os.readlink(link_path) != target_path:
+            # 删除原文件或错误软链接（如果存在）
+            if os.path.exists(link_path):
+                os.remove(link_path)
+            # 创建软链接
+            os.symlink(target_path, link_path)
+            logger.info(f'create soft link: {link_path} -> {target_path}')
+        else:
+            logger.info(f'soft link is exist {link_path} -> {target_path}')
 
     def _create_adapters(self):
         """创建HTTP适配器（包含重试策略）"""
@@ -486,21 +510,61 @@ class APIClient:
         return download_status, md5
 
     def _download_file(self, url: str, md5: str, save_path: str) -> int:
+        tmp_path = save_path + ".tmp"
+
         try:
             session = self._create_session()
-            with session.get(url, stream=True) as r:
+
+            hash_md5 = hashlib.md5()
+
+            with session.get(url, stream=True, timeout=30) as r:
                 r.raise_for_status()
 
-                with open(save_path, "wb") as f:
+                # 1️.写临时文件
+                with open(tmp_path, "wb") as f:
                     for chunk in r.iter_content(chunk_size=8192):
-                        if chunk:
-                            f.write(chunk)
+                        if not chunk:
+                            continue
+                        f.write(chunk)
+                        hash_md5.update(chunk)
+
+                    # 2.强制文件落盘
+                    f.flush()
+                    os.fsync(f.fileno())
+
+            # 3.MD5 校验（在覆盖前）
+            if md5:
+                file_md5 = hash_md5.hexdigest()
+                if file_md5.lower() != md5.lower():
+                    logger.error(
+                        f"[ERROR] MD5 mismatch: expect={md5}, got={file_md5}"
+                    )
+                    os.remove(tmp_path)
+                    return -2
+
+            # 4.原子替换
+            os.replace(tmp_path, save_path)
+
+            #5.fsync 目录（非常关键）
+            dir_path = os.path.dirname(save_path) or "."
+            dir_fd = os.open(dir_path, os.O_DIRECTORY)
+            os.fsync(dir_fd)
+            os.close(dir_fd)
+
+            logger.info(f"[OK] Downloaded and verified: {save_path}")
+            return 0
 
         except Exception as e:
             logger.error(f"[ERROR] Download failed: {e}")
-            return -1
 
-        return 0
+            # 清理临时文件
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
+
+            return -1
 
 
     def query(

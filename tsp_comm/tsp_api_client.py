@@ -117,6 +117,8 @@ class APIClient:
         self._key = key
         self._debug_mode = debug_mode
 
+        self.ensure_ca_symlink()
+
         # 初始化URL
         self._init_urls()
         
@@ -139,6 +141,28 @@ class APIClient:
             ".tbz": "application/x-bzip2",
             ".tar.xz": "application/x-xz",
         }
+
+    def ensure_ca_symlink(self):
+        """
+        确保 link_path 是指向 target_path 的软链接。
+        如果不是软链接，或软链接指向错误，会重新创建软链接。
+        """
+        link_path = "/app/qcraft/external/rox_tsp_comm_sdk/certifi/cacert.pem"
+        target_path = "/etc/ssl/certs/ca-certificates.crt"
+        
+        # 确保目录存在
+        os.makedirs(os.path.dirname(link_path), exist_ok=True)
+
+        # 判断是否需要创建或更新软链接
+        if not os.path.islink(link_path) or os.readlink(link_path) != target_path:
+            # 删除原文件或错误软链接（如果存在）
+            if os.path.exists(link_path):
+                os.remove(link_path)
+            # 创建软链接
+            os.symlink(target_path, link_path)
+            logger.info(f'create soft link: {link_path} -> {target_path}')
+        else:
+            logger.info(f'soft link is exist {link_path} -> {target_path}')
 
     def _create_adapters(self):
         """创建HTTP适配器（包含重试策略）"""
@@ -559,9 +583,18 @@ class APIClient:
         os.makedirs(output_dir, exist_ok=True)
         compressed_file_path  = os.path.join(output_dir,  filename)
         tmp_path = compressed_file_path + ".tmp"
+        # 1.写临时文件
         with open(tmp_path, 'wb') as f:
             f.write(odd_config_data)
-        os.replace(tmp_path, compressed_file_path)  # 原子替换
+            f.flush()
+            os.fsync(f.fileno())
+        # 2.原子替换
+        os.replace(tmp_path, compressed_file_path)
+
+        # 3.fsync 目录
+        dir_fd = os.open(output_dir, os.O_DIRECTORY)
+        os.fsync(dir_fd)
+        os.close(dir_fd)
         logger.info(f"✅ 已生成压缩文件: {compressed_file_path}")
 
         return compressed_file_path
